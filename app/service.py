@@ -34,9 +34,9 @@ class Service:
         matches = evaluate(p, self.store, now, self.cfg)
         deliver([(p, matches)] if matches else [], self.store, self.notify, now, self.cfg)
         if p.edited:
-            self.store.touch_seen(p.channel_id, now)  # una modifica non fa avanzare l'id letto
+            self.store.touch_seen(p.channel_id, p.date)  # una modifica non fa avanzare l'id letto
         else:
-            self.store.set_last_msg_id(p.channel_id, p.msg_id, now)
+            self.store.set_last_msg_id(p.channel_id, p.msg_id, p.date)  # `last_seen_at` = data dell'ultimo post
 
     async def reconcile_once(self) -> None:
         """Controllo attivo: rilegge gli ultimi post di ogni canale seguito e li passa dalla pipeline.
@@ -65,7 +65,7 @@ class Service:
                     if matches:
                         batch.append((p, matches))
                 if posts:
-                    self.store.set_last_msg_id(canale.id, posts[-1].msg_id, now)
+                    self.store.set_last_msg_id(canale.id, posts[-1].msg_id, posts[-1].date)
             except Exception as e:
                 self._errore_canale(canale, e)
         deliver(batch, self.store, self.notify, now, self.cfg)

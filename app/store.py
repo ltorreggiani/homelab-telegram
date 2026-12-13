@@ -73,7 +73,8 @@ class Notified:
 def _iso(dt: datetime) -> str:
     if dt.tzinfo is None:
         raise ValueError("serve un datetime con fuso orario")
-    return dt.astimezone(timezone.utc).isoformat()
+    # microsecondi sempre presenti: stringhe a larghezza fissa, confrontabili anche come testo (MAX in SQL)
+    return dt.astimezone(timezone.utc).isoformat(timespec="microseconds")
 
 
 def _dt(text: str) -> datetime:
@@ -167,21 +168,21 @@ class Store:
         return None if row is None else row[0]
 
     def set_last_msg_id(self, channel_id: int, msg_id: int, at: datetime) -> None:
-        """Alza l'ultimo id letto, mai lo abbassa; `at` registra comunque quando il canale è stato visto."""
+        """Alza l'ultimo id letto, mai lo abbassa; `at` è la data dell'ultimo post visto e non scende mai."""
         with self.db:
             self.db.execute(
                 "INSERT INTO stato_canali (channel_id, last_msg_id, seen_at) VALUES (?, ?, ?) "
                 "ON CONFLICT(channel_id) DO UPDATE SET "
                 "last_msg_id=COALESCE(MAX(last_msg_id, excluded.last_msg_id), excluded.last_msg_id), "
-                "seen_at=excluded.seen_at",
+                "seen_at=MAX(seen_at, excluded.seen_at)",
                 (channel_id, msg_id, _iso(at)))
 
     def touch_seen(self, channel_id: int, at: datetime) -> None:
-        """Registra solo quando il canale è stato visto, senza creare né cambiare l'ultimo id letto."""
+        """Registra la data dell'ultimo post visto (mai all'indietro), senza creare né cambiare l'ultimo id letto."""
         with self.db:
             self.db.execute(
                 "INSERT INTO stato_canali (channel_id, last_msg_id, seen_at) VALUES (?, NULL, ?) "
-                "ON CONFLICT(channel_id) DO UPDATE SET seen_at=excluded.seen_at",
+                "ON CONFLICT(channel_id) DO UPDATE SET seen_at=MAX(seen_at, excluded.seen_at)",
                 (channel_id, _iso(at)))
 
     def last_seen_at(self, channel_id: int) -> datetime | None:

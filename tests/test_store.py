@@ -134,6 +134,23 @@ def test_touch_seen_non_crea_ne_cambia_last_msg_id(store):
     assert store.last_seen_at(1) == T0 + timedelta(minutes=2)
 
 
+def test_seen_at_monotono(store):
+    store.set_last_msg_id(1, 10, T0 + timedelta(hours=5))
+    store.set_last_msg_id(1, 11, T0)  # data più vecchia: l'id sale, la data no
+    assert store.last_msg_id(1) == 11
+    assert store.last_seen_at(1) == T0 + timedelta(hours=5)
+    store.touch_seen(1, T0 + timedelta(hours=1))
+    assert store.last_seen_at(1) == T0 + timedelta(hours=5)
+    # anche con formati diversi (con e senza microsecondi) il confronto è sulle date
+    store.touch_seen(1, T0 + timedelta(hours=5, microseconds=1))
+    assert store.last_seen_at(1) == T0 + timedelta(hours=5, microseconds=1)
+    store.touch_seen(1, T0 + timedelta(hours=5))
+    assert store.last_seen_at(1) == T0 + timedelta(hours=5, microseconds=1)
+    store.touch_seen(2, T0 + timedelta(hours=1))
+    store.touch_seen(2, T0)
+    assert store.last_seen_at(2) == T0 + timedelta(hours=1)
+
+
 def test_meta(store):
     assert store.get_meta("x") is None
     store.set_meta("x", "1")

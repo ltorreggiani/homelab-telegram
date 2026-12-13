@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from config import Config
+from health import Health
 from ports import FloodWait
 from post import Post
 from scheda import Scheda
@@ -66,7 +67,7 @@ def test_post_di_canale_non_seguito_ignorato(store, clock):
     asyncio.run(svc.handle_post(post(6, canale=A)))
     assert len(notify.calls) == 1
     assert store.last_msg_id(A.id) == 6
-    assert store.last_seen_at(A.id) == NOW
+    assert store.last_seen_at(A.id) == NOW - timedelta(minutes=10)  # la data del post, non l'orologio
 
 
 def test_modifica_non_alza_last_msg_id(store, clock):
@@ -81,7 +82,37 @@ def test_modifica_senza_stato_aggiorna_solo_last_seen_at(store, clock):
     svc = servizio(FakePort(), store, FakeNotify(), clock)
     asyncio.run(svc.handle_post(post(9, edited=True)))
     assert store.last_msg_id(A.id) is None
-    assert store.last_seen_at(A.id) == NOW
+    assert store.last_seen_at(A.id) == NOW - timedelta(minutes=10)
+
+
+def test_modifica_di_un_post_vecchio_non_abbassa_last_seen_at(store, clock):
+    svc = servizio(FakePort(), store, FakeNotify(), clock)
+    asyncio.run(svc.handle_post(post(9)))  # data NOW - 10 minuti
+    asyncio.run(svc.handle_post(post(3, edited=True, date=NOW - timedelta(hours=7), asin="B0ZZZZZZZZ")))
+    assert store.last_seen_at(A.id) == NOW - timedelta(minutes=10)
+
+
+def test_post_live_aggiorna_last_seen_at_alla_sua_data(store, clock):
+    svc = servizio(FakePort(), store, FakeNotify(), clock)
+    asyncio.run(svc.handle_post(post(1, date=NOW - timedelta(hours=3))))
+    assert store.last_seen_at(A.id) == NOW - timedelta(hours=3)
+    asyncio.run(svc.handle_post(post(2, date=NOW - timedelta(minutes=1))))
+    assert store.last_seen_at(A.id) == NOW - timedelta(minutes=1)
+
+
+def test_riconciliazione_non_rinnova_last_seen_at_e_il_silenzio_scatta(store, clock):
+    ultimo = NOW - timedelta(hours=30)
+    port, notify = FakePort(), FakeNotify()
+    port.metti(post(1, date=ultimo - timedelta(hours=1)), post(2, date=ultimo))
+    svc = servizio(port, store, notify, clock)
+    for ore in (0, 1, 2):
+        clock.now = NOW + timedelta(hours=ore)
+        asyncio.run(svc.reconcile_once())
+        assert store.last_seen_at(A.id) == ultimo
+    allarme = FakeNotify()
+    Health(store, allarme, CFG, clock).check_silence()
+    assert len(allarme.calls) == 1
+    assert "silenzio" in allarme.calls[0]["title"]
 
 
 def test_update_live_durante_la_riconciliazione_non_raddoppia_l_avviso(store, clock):
