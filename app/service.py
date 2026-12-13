@@ -33,37 +33,50 @@ class Service:
         now = self.clock()
         matches = evaluate(p, self.store, now, self.cfg)
         deliver([(p, matches)] if matches else [], self.store, self.notify, now, self.cfg)
-        if not p.edited:
+        if p.edited:
+            self.store.touch_seen(p.channel_id, now)  # una modifica non fa avanzare l'id letto
+        else:
             self.store.set_last_msg_id(p.channel_id, p.msg_id, now)
-        elif (ultimo := self.store.last_msg_id(p.channel_id)) is not None:
-            self.store.set_last_msg_id(p.channel_id, ultimo, now)  # una modifica non fa avanzare l'id letto
 
     async def reconcile_once(self) -> None:
         """Controllo attivo: rilegge gli ultimi post di ogni canale seguito e li passa dalla pipeline.
 
+        Prima tutte le letture (le attese), poi un unico blocco senza `await`: nessun update live si inserisce
+        tra `evaluate` e `deliver`, quindi la stessa offerta non viene avvisata due volte.
         Un canale che fallisce (FloodWait compreso) viene saltato e registrato su stderr.
         """
-        now = self.clock()
-        batch = []
+        letti = []
         for canale in self.store.list_canali():
             try:
-                posts = await self.port.recent(canale.id, self.cfg.reconcile_limit)
+                letti.append((canale, await self.port.recent(canale.id, self.cfg.reconcile_limit)))
             except Exception as e:
-                print(f"controllo di «{canale.nome}» fallito: {type(e).__name__}: {e}", file=sys.stderr)
-                continue
-            posts = sorted(posts, key=lambda p: p.msg_id)
-            self._conta_persi(canale, posts, now)
-            for p in posts:
-                matches = evaluate(p, self.store, now, self.cfg)
-                if matches:
-                    batch.append((p, matches))
-            if posts:
-                self.store.set_last_msg_id(canale.id, posts[-1].msg_id, now)
+                self._errore_canale(canale, e)
+        now = self.clock()
+        batch = []
+        for canale, posts in letti:
+            try:
+                posts = sorted(posts, key=lambda p: p.msg_id)
+                try:
+                    self._conta_persi(canale, posts, now)
+                except Exception as e:  # un conteggio guasto non deve togliere gli avvisi del canale
+                    self._errore_canale(canale, e)
+                for p in posts:
+                    matches = evaluate(p, self.store, now, self.cfg)
+                    if matches:
+                        batch.append((p, matches))
+                if posts:
+                    self.store.set_last_msg_id(canale.id, posts[-1].msg_id, now)
+            except Exception as e:
+                self._errore_canale(canale, e)
         deliver(batch, self.store, self.notify, now, self.cfg)
+
+    @staticmethod
+    def _errore_canale(canale: Canale, e: Exception) -> None:
+        print(f"controllo di «{canale.nome}» fallito: {type(e).__name__}: {e}", file=sys.stderr)
 
     def _conta_persi(self, canale: Canale, posts: list[Post], now: datetime) -> None:
         """Post con id oltre l'ultimo letto che gli update non avevano consegnato; avviso al massimo uno al giorno."""
-        ultimo = self.store.last_msg_id(canale.id)  # riletto dopo l'attesa: gli update live possono averlo alzato
+        ultimo = self.store.last_msg_id(canale.id)  # letto dopo le attese: gli update live possono averlo alzato
         if ultimo is None:
             return
         persi = [p for p in posts if p.msg_id > ultimo]

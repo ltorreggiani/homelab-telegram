@@ -124,6 +124,16 @@ def test_last_msg_id_monotono(store):
     assert store.last_msg_id(2) is None
 
 
+def test_touch_seen_non_crea_ne_cambia_last_msg_id(store):
+    store.touch_seen(1, T0)
+    assert store.last_msg_id(1) is None
+    assert store.last_seen_at(1) == T0
+    store.set_last_msg_id(1, 4, T0 + timedelta(minutes=1))  # da riga senza id a riga con id
+    store.touch_seen(1, T0 + timedelta(minutes=2))
+    assert store.last_msg_id(1) == 4
+    assert store.last_seen_at(1) == T0 + timedelta(minutes=2)
+
+
 def test_meta(store):
     assert store.get_meta("x") is None
     store.set_meta("x", "1")

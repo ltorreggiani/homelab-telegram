@@ -14,6 +14,7 @@ class FakePort:
         self.handler = None
         self.connessioni = 0
         self.letture: list[tuple[int, int]] = []  # (canale, limit) di ogni `recent`
+        self.durante: dict[int, object] = {}  # canale -> coroutine function eseguita dentro `recent` (update live in mezzo)
 
     def metti(self, *posts: Post) -> None:
         for p in posts:
@@ -27,6 +28,8 @@ class FakePort:
 
     async def recent(self, channel_id: int, limit: int) -> list[Post]:
         self.letture.append((channel_id, limit))
+        if channel_id in self.durante:
+            await self.durante[channel_id]()
         if channel_id in self.errori:
             raise self.errori[channel_id]
         return sorted(self.posts.get(channel_id, []), key=lambda p: p.msg_id, reverse=True)[:limit]

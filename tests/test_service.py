@@ -77,6 +77,40 @@ def test_modifica_non_alza_last_msg_id(store, clock):
     assert store.last_msg_id(A.id) == 5
 
 
+def test_modifica_senza_stato_aggiorna_solo_last_seen_at(store, clock):
+    svc = servizio(FakePort(), store, FakeNotify(), clock)
+    asyncio.run(svc.handle_post(post(9, edited=True)))
+    assert store.last_msg_id(A.id) is None
+    assert store.last_seen_at(A.id) == NOW
+
+
+def test_update_live_durante_la_riconciliazione_non_raddoppia_l_avviso(store, clock):
+    nuova(store)
+    port, notify = FakePort(), FakeNotify()
+    svc = servizio(port, store, notify, clock)
+    p = post(1, canale=B, asin="B0BBBBBBBB")  # B (-1002) viene letto per primo
+    port.metti(p)
+
+    async def live():
+        await svc.handle_post(p)
+
+    port.durante[A.id] = live  # mentre si legge A, arriva l'update live dello stesso post di B
+    asyncio.run(svc.reconcile_once())
+    assert len(notify.calls) == 1
+
+
+def test_stato_persi_corrotto_non_ferma_gli_altri_canali(store, clock, capsys):
+    nuova(store)
+    port, notify = FakePort(), FakeNotify()
+    store.set_last_msg_id(B.id, 1, NOW)
+    store.set_meta(f"persi:{B.id}", "non-una-data")
+    port.metti(post(2, text="post perso, non in tema", canale=B), post(1, canale=A))
+    asyncio.run(servizio(port, store, notify, clock).reconcile_once())
+    assert len(notify.calls) == 1
+    assert "Offerte Tech" in notify.calls[0]["body"]
+    assert "Altro canale" in capsys.readouterr().err
+
+
 def test_riconciliazione_riprova_dopo_bark_giu(store, clock):
     nuova(store)
     port, notify = FakePort(), FakeNotify(result=False)

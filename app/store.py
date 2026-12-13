@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS canali (
 );
 CREATE TABLE IF NOT EXISTS stato_canali (
     channel_id INTEGER PRIMARY KEY,
-    last_msg_id INTEGER NOT NULL,
+    last_msg_id INTEGER,
     seen_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS meta (
@@ -172,8 +172,17 @@ class Store:
             self.db.execute(
                 "INSERT INTO stato_canali (channel_id, last_msg_id, seen_at) VALUES (?, ?, ?) "
                 "ON CONFLICT(channel_id) DO UPDATE SET "
-                "last_msg_id=MAX(last_msg_id, excluded.last_msg_id), seen_at=excluded.seen_at",
+                "last_msg_id=COALESCE(MAX(last_msg_id, excluded.last_msg_id), excluded.last_msg_id), "
+                "seen_at=excluded.seen_at",
                 (channel_id, msg_id, _iso(at)))
+
+    def touch_seen(self, channel_id: int, at: datetime) -> None:
+        """Registra solo quando il canale è stato visto, senza creare né cambiare l'ultimo id letto."""
+        with self.db:
+            self.db.execute(
+                "INSERT INTO stato_canali (channel_id, last_msg_id, seen_at) VALUES (?, NULL, ?) "
+                "ON CONFLICT(channel_id) DO UPDATE SET seen_at=excluded.seen_at",
+                (channel_id, _iso(at)))
 
     def last_seen_at(self, channel_id: int) -> datetime | None:
         row = self.db.execute("SELECT seen_at FROM stato_canali WHERE channel_id=?",
