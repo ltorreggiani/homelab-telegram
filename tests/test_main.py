@@ -226,6 +226,46 @@ def test_connessione_chiusa_ferma_il_servizio(store, capsys):
     assert "connessione a Telegram chiusa" in capsys.readouterr().err
 
 
+def test_post_recuperati_all_avvio_un_solo_riepilogo(store):
+    from post import Post
+    from scheda import Scheda
+
+    store.add_scheda(Scheda(None, "RAM DDR4", None, (("ddr4",),), (), None), NOW - timedelta(days=1))
+    recuperati = [Post(A.id, A.nome, None, i, NOW - timedelta(hours=1), f"RAM DDR4 n.{i} a 40 €",
+                       (f"https://www.amazon.it/dp/B0{i:08d}",)) for i in range(1, 8)]
+
+    class CatchUp(Porta):
+        async def run_forever(self):  # come catch_up: i post persi arrivano di fila appena in ascolto
+            self.ascolti += 1
+            for p in recuperati:
+                await self.handler(p)
+            await asyncio.Event().wait()
+
+    porta, notify, attese = CatchUp(), FakeNotify(), Attese()
+    avvia(CRED, porta, store, notify, attese, lambda h: bool(notify.calls))
+    assert [c["title"] for c in notify.calls] == ["7 offerte nuove"]
+    assert 10 in attese.durate  # la quiete passa dal `sleep` di serve
+    assert store.last_msg_id(A.id) == 7
+
+
+def test_arresto_cancella_tutti_i_cicli(store):
+    porta = Porta()
+
+    async def corsa():
+        health = HealthProva(store, FakeNotify(), CRED, clock, porta=porta)
+        prima = asyncio.all_tasks()
+        task = asyncio.create_task(main.serve(CRED, porta, store, FakeNotify(), clock=clock, sleep=Attese(),
+                                              health=health))
+        for _ in range(50):
+            await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert asyncio.all_tasks() == prima  # nessun task orfano (svuotamento dei recuperati compreso)
+
+    asyncio.run(corsa())
+
+
 def test_main_sessione_occupata_esce_con_3(tmp_path, monkeypatch, capsys):
     tg_client = pytest.importorskip("tg_client")  # serve Telethon
     monkeypatch.setenv("TG_DATA", str(tmp_path))

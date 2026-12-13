@@ -4,8 +4,9 @@ Tutto gira nel thread dell'event loop (lo Store SQLite non si condivide tra thre
 Telegram, quella della porta: `tgctl` non la apre mai, passa dalla tabella `richieste`.
 """
 
+import asyncio
 import sys
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 
 from config import Config
@@ -16,28 +17,89 @@ from scheda import scheda_from_json
 from store import Canale, Store
 
 _PAUSA_PERSI = timedelta(days=1)  # al massimo un avviso «update persi» al giorno per canale
+ETA_RECUPERATO = timedelta(minutes=2)  # un post più vecchio di così è recuperato dopo un fermo, non in tempo reale
+QUIETE_S = 10.0  # i post recuperati si avvisano insieme dopo tanti secondi senza altri recuperati
 
 
 class Service:
-    def __init__(self, port: TgPort, store: Store, notify: Notify, cfg: Config, clock: Callable[[], datetime]):
+    def __init__(self, port: TgPort, store: Store, notify: Notify, cfg: Config, clock: Callable[[], datetime],
+                 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+                 eta_recuperato: timedelta = ETA_RECUPERATO, quiete_s: float = QUIETE_S):
         self.port = port
         self.store = store
         self.notify = notify
         self.cfg = cfg
         self.clock = clock
+        self.sleep = sleep
+        self.eta_recuperato = eta_recuperato
+        self.quiete_s = quiete_s
         self.stampati_in_prova: set[tuple[int, str]] = set()  # (scheda, chiave) già scritti nel log della prova
+        # post recuperati in attesa del giro comune, per (canale, id): una modifica sostituisce la versione vecchia
+        self._recuperati: dict[tuple[int, int], Post] = {}
+        self._arrivato = asyncio.Event()
 
     async def handle_post(self, p: Post) -> None:
-        """Post nuovo o modificato: ignora i canali non seguiti, poi decide e avvisa."""
+        """Post nuovo o modificato: ignora i canali non seguiti, poi decide e avvisa.
+
+        Un post recente (live) si decide e si avvisa subito. Uno più vecchio di `eta_recuperato` arriva da catch_up
+        dopo un fermo: va nel buffer e si avvisa insieme agli altri recuperati in `ciclo_recuperati`, così oltre
+        `cfg.riepilogo_oltre` arriva un solo riepilogo invece di una raffica. In entrambi i casi l'id letto e la data
+        dell'ultimo post si aggiornano subito: il controllo attivo non li conta come «update persi».
+        """
         if p.channel_id not in {c.id for c in self.store.list_canali()}:
             return
         now = self.clock()
-        matches = evaluate(p, self.store, now, self.cfg)
-        deliver([(p, matches)] if matches else [], self.store, self.notify, now, self.cfg, self.stampati_in_prova)
+        if now - p.date > self.eta_recuperato:
+            self._recuperati[(p.channel_id, p.msg_id)] = p
+            self._arrivato.set()
+        else:
+            matches = evaluate(p, self.store, now, self.cfg)
+            deliver([(p, matches)] if matches else [], self.store, self.notify, now, self.cfg, self.stampati_in_prova)
         if p.edited:
             self.store.touch_seen(p.channel_id, p.date)  # una modifica non fa avanzare l'id letto
         else:
             self.store.set_last_msg_id(p.channel_id, p.msg_id, p.date)  # `last_seen_at` = data dell'ultimo post
+
+    async def ciclo_recuperati(self) -> None:
+        """Avvisa i post recuperati tutti insieme dopo `quiete_s` secondi senza altri recuperati; non termina mai.
+
+        Alla cancellazione (arresto del servizio) svuota comunque il buffer, così nessun post in attesa si perde.
+        """
+        try:
+            while True:
+                await self._arrivato.wait()
+                while self._arrivato.is_set():  # ogni recuperato arrivato durante la quiete la fa ripartire
+                    self._arrivato.clear()
+                    await self.sleep(self.quiete_s)
+                self.svuota_recuperati()
+        finally:
+            self.svuota_recuperati()
+
+    def svuota_recuperati(self) -> None:
+        """Un unico blocco senza `await`: `evaluate` su tutto il buffer e un solo `deliver` (riepilogo oltre 5).
+
+        Nessun update live né controllo attivo si inserisce tra `evaluate` e `deliver`: niente doppi avvisi. Un errore
+        su un post o nella consegna si scrive su stderr e non ferma il servizio (i post restano rileggibili dal
+        controllo attivo, finché più recenti di `cfg.max_age`).
+        """
+        if not self._recuperati:
+            return
+        posts, self._recuperati = list(self._recuperati.values()), {}
+        now = self.clock()
+        batch = []
+        for p in posts:
+            try:
+                matches = evaluate(p, self.store, now, self.cfg)
+            except Exception as e:
+                print(f"post recuperato {p.msg_id} di «{p.channel_name}» non valutato: {type(e).__name__}: {e}",
+                      file=sys.stderr)
+                continue
+            if matches:
+                batch.append((p, matches))
+        try:
+            deliver(batch, self.store, self.notify, now, self.cfg, self.stampati_in_prova)
+        except Exception as e:
+            print(f"avviso dei post recuperati fallito: {type(e).__name__}: {e}", file=sys.stderr)
 
     async def reconcile_once(self) -> None:
         """Controllo attivo: rilegge gli ultimi post di ogni canale seguito e li passa dalla pipeline.

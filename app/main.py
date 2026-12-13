@@ -64,7 +64,7 @@ async def serve(cfg: Config, port: TgPort, store: Store, notify: Notify, clock=_
         health.credentials_missing()
         await health.park()
         return
-    service = Service(port, store, notify, cfg, clock)
+    service = Service(port, store, notify, cfg, clock, sleep=sleep)
     port.on_post(service.handle_post)  # prima della connessione: anche i post recuperati con catch_up passano di qui
     while True:  # FloodWait alla connessione: si aspetta e si riprova, senza tetto (mai uscire: vedi sopra)
         try:
@@ -106,7 +106,8 @@ async def serve(cfg: Config, port: TgPort, store: Store, notify: Notify, clock=_
     try:
         async with asyncio.TaskGroup() as tg:
             for nome, ciclo in (("ascolto", ascolto), ("controllo attivo", controllo), ("richieste", richieste),
-                                ("heartbeat", battito), ("silenzio", silenzio)):
+                                ("heartbeat", battito), ("silenzio", silenzio),
+                                ("post recuperati", service.ciclo_recuperati)):
                 tg.create_task(_protetto(nome, ciclo, health, sleep))
     except* SessionInvalid as gruppo:
         revocata = gruppo.exceptions[0]  # gli altri cicli sono già stati cancellati: nessun'altra richiesta

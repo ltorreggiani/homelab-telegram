@@ -49,7 +49,7 @@ def nuova(store, nome="RAM DDR4", richiedi=(("ddr4",),), prezzo_max=None, creata
 
 def post(msg_id=1, text="RAM DDR4 16GB a 40 €", canale=A, date=None, asin="B0ABCDEFGH", edited=False):
     return Post(channel_id=canale.id, channel_name=canale.nome, channel_username=canale.username,
-                msg_id=msg_id, date=date or NOW - timedelta(minutes=10), text=text,
+                msg_id=msg_id, date=date or NOW - timedelta(minutes=1), text=text,
                 urls=(f"https://www.amazon.it/dp/{asin}",), edited=edited)
 
 
@@ -68,7 +68,7 @@ def test_post_di_canale_non_seguito_ignorato(store, clock):
     asyncio.run(svc.handle_post(post(6, canale=A)))
     assert len(notify.calls) == 1
     assert store.last_msg_id(A.id) == 6
-    assert store.last_seen_at(A.id) == NOW - timedelta(minutes=10)  # la data del post, non l'orologio
+    assert store.last_seen_at(A.id) == NOW - timedelta(minutes=1)  # la data del post, non l'orologio
 
 
 def test_modifica_non_alza_last_msg_id(store, clock):
@@ -83,14 +83,14 @@ def test_modifica_senza_stato_aggiorna_solo_last_seen_at(store, clock):
     svc = servizio(FakePort(), store, FakeNotify(), clock)
     asyncio.run(svc.handle_post(post(9, edited=True)))
     assert store.last_msg_id(A.id) is None
-    assert store.last_seen_at(A.id) == NOW - timedelta(minutes=10)
+    assert store.last_seen_at(A.id) == NOW - timedelta(minutes=1)
 
 
 def test_modifica_di_un_post_vecchio_non_abbassa_last_seen_at(store, clock):
     svc = servizio(FakePort(), store, FakeNotify(), clock)
-    asyncio.run(svc.handle_post(post(9)))  # data NOW - 10 minuti
+    asyncio.run(svc.handle_post(post(9)))  # data NOW - 1 minuto
     asyncio.run(svc.handle_post(post(3, edited=True, date=NOW - timedelta(hours=7), asin="B0ZZZZZZZZ")))
-    assert store.last_seen_at(A.id) == NOW - timedelta(minutes=10)
+    assert store.last_seen_at(A.id) == NOW - timedelta(minutes=1)
 
 
 def test_post_live_aggiorna_last_seen_at_alla_sua_data(store, clock):
@@ -318,3 +318,207 @@ def test_prova_a_vuoto_post_live_poi_riletto_una_sola_riga(store, clock, capsys)
     asyncio.run(svc.reconcile_once())
     righe = [r for r in capsys.readouterr().out.splitlines() if r.startswith("PROVA ")]
     assert righe == ["PROVA RAM DDR4 Offerte Tech 1 40"]
+
+
+# post recuperati (catch_up dopo un fermo): buffer e un solo giro dopo la quiete
+
+VECCHIO = NOW - timedelta(hours=1)  # più vecchio di 2 minuti: recuperato, non live
+
+
+class Pause:
+    """`sleep` finto: registra la durata e cede il controllo una volta, senza aspettare."""
+
+    def __init__(self):
+        self.durate = []
+
+    async def __call__(self, s):
+        self.durate.append(s)
+        await asyncio.sleep(0)
+
+
+async def _gira(n=20):
+    for _ in range(n):
+        await asyncio.sleep(0)
+
+
+def recuperati(n, canale=A, data=VECCHIO, primo=1):
+    return [post(primo + i, text=f"RAM DDR4 modello {i} a 40 €", canale=canale, date=data, asin=f"B0{i:08d}")
+            for i in range(n)]
+
+
+def test_sette_post_recuperati_un_solo_riepilogo(store, clock):
+    nuova(store)
+    port, notify, pause = FakePort(), FakeNotify(), Pause()
+    svc = Service(port, store, notify, CFG, clock, sleep=pause)
+
+    async def corsa():
+        task = asyncio.create_task(svc.ciclo_recuperati())
+        await asyncio.sleep(0)
+        for p in recuperati(7):  # arrivano tutti di fila, come da catch_up
+            await svc.handle_post(p)
+        assert notify.calls == []  # niente subito: si aspetta la quiete
+        assert store.last_msg_id(A.id) == 7 and store.last_seen_at(A.id) == VECCHIO  # stato aggiornato subito
+        await _gira()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(corsa())
+    assert [c["title"] for c in notify.calls] == ["7 offerte nuove"]
+    assert svc.quiete_s in pause.durate
+    assert all(store.get_notified(1, f"asin:B0{i:08d}") is not None for i in range(7))
+
+
+def test_due_post_recuperati_due_avvisi_dopo_la_quiete(store, clock):
+    nuova(store)
+    port, notify = FakePort(), FakeNotify()
+    svc = Service(port, store, notify, CFG, clock, sleep=Pause())
+
+    async def corsa():
+        task = asyncio.create_task(svc.ciclo_recuperati())
+        for p in recuperati(2):
+            await svc.handle_post(p)
+        assert notify.calls == []
+        await _gira()
+        assert len(notify.calls) == 2 and not task.done()  # il ciclo resta vivo per il prossimo fermo
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(corsa())
+    assert all("url" in c for c in notify.calls)  # avvisi singoli, con il link
+
+
+class PausaManuale:
+    """`sleep` finto che finisce solo quando il test chiama `scadi`: il tempo lo decide il test."""
+
+    def __init__(self):
+        self.durate = []
+        self.attesa: asyncio.Future | None = None
+
+    async def __call__(self, s):
+        self.durate.append(s)
+        self.attesa = asyncio.get_running_loop().create_future()
+        await self.attesa
+
+    async def scadi(self):
+        assert self.attesa is not None and not self.attesa.done(), "nessuna quiete in corso"
+        self.attesa.set_result(None)
+        await _gira()
+
+
+def test_post_che_arrivano_durante_la_quiete_la_allungano(store, clock):
+    nuova(store)
+    port, notify, pausa = FakePort(), FakeNotify(), PausaManuale()
+    svc = Service(port, store, notify, CFG, clock, sleep=pausa)
+
+    async def corsa():
+        task = asyncio.create_task(svc.ciclo_recuperati())
+        await asyncio.sleep(0)
+        for i, p in enumerate(recuperati(7)):
+            await svc.handle_post(p)
+            if i == 0:
+                await _gira()  # parte la quiete
+            else:
+                await pausa.scadi()  # la quiete finisce, ma intanto è arrivato un altro recuperato: si riparte
+            assert notify.calls == []
+        await pausa.scadi()  # quiete piena senza arrivi: un solo giro
+        assert [c["title"] for c in notify.calls] == ["7 offerte nuove"]
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(corsa())
+    assert pausa.durate == [svc.quiete_s] * 7
+
+
+def test_post_live_avvisato_subito(store, clock):
+    nuova(store)
+    notify = FakeNotify()
+    svc = Service(FakePort(), store, notify, CFG, clock, sleep=Pause())
+    asyncio.run(svc.handle_post(post(1, date=NOW - timedelta(seconds=30))))  # nessun ciclo di svuotamento acceso
+    assert len(notify.calls) == 1 and "url" in notify.calls[0]
+
+
+def test_post_recuperato_e_riconciliazione_un_solo_avviso(store, clock):
+    nuova(store)
+    port, notify = FakePort(), FakeNotify()
+    p = post(1, date=VECCHIO)
+    port.metti(p)
+    svc = Service(port, store, notify, CFG, clock, sleep=Pause())
+
+    async def corsa():
+        task = asyncio.create_task(svc.ciclo_recuperati())
+        await svc.handle_post(p)  # nel buffer
+        await svc.reconcile_once()  # il controllo attivo lo rilegge e lo avvisa
+        await _gira()  # poi la quiete: il giro del buffer trova l'offerta già avvisata
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(corsa())
+    assert len(notify.calls) == 1
+
+
+def test_post_recuperati_non_contano_come_update_persi(store, clock):
+    port, notify = FakePort(), FakeNotify()
+    store.set_last_msg_id(A.id, 5, VECCHIO - timedelta(minutes=5))
+    posts = [post(6, text="uno", date=VECCHIO), post(7, text="due", date=VECCHIO)]
+    port.metti(*posts)
+    svc = Service(port, store, notify, CFG, clock, sleep=Pause())
+
+    async def corsa():
+        for p in posts:
+            await svc.handle_post(p)  # nel buffer, ma l'id letto sale subito
+        await svc.reconcile_once()
+
+    asyncio.run(corsa())
+    assert notify.calls == []  # nessun «update persi»: erano arrivati, solo in attesa del giro
+
+
+def test_arresto_svuota_il_buffer(store, clock):
+    nuova(store)
+    notify = FakeNotify()
+    svc = Service(FakePort(), store, notify, CFG, clock, sleep=PausaManuale())
+
+    async def corsa():
+        task = asyncio.create_task(svc.ciclo_recuperati())
+        await asyncio.sleep(0)
+        await svc.handle_post(post(1, date=VECCHIO))
+        await asyncio.sleep(0)  # la quiete è cominciata
+        task.cancel()  # arresto prima della fine della quiete
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(corsa())
+    assert len(notify.calls) == 1  # il post in attesa non si perde
+
+
+def test_svuotamento_guasto_scrive_e_il_ciclo_resta_vivo(store, clock, capsys, monkeypatch):
+    import service as modulo
+
+    nuova(store)
+    notify = FakeNotify()
+    svc = Service(FakePort(), store, notify, CFG, clock, sleep=Pause())
+    vera = modulo.evaluate
+
+    def evaluate(p, *a):
+        if p.msg_id == 1:
+            raise RuntimeError("scheda guasta")
+        return vera(p, *a)
+
+    monkeypatch.setattr(modulo, "evaluate", evaluate)
+
+    async def corsa():
+        task = asyncio.create_task(svc.ciclo_recuperati())
+        for p in recuperati(2):
+            await svc.handle_post(p)
+        await _gira()
+        assert not task.done()  # il servizio non si ferma
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(corsa())
+    assert len(notify.calls) == 1  # il post sano è avvisato
+    assert "scheda guasta" in capsys.readouterr().err
