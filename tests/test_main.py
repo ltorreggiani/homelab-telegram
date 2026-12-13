@@ -146,11 +146,20 @@ def test_floodwait_alla_connessione_aspetta_e_riprova(store):
     assert [(c["title"], c["level"]) for c in notify.calls] == [("Telegram: FloodWait", "timeSensitive")]
 
 
-def test_floodwait_alla_connessione_per_tre_volte_esce(store):
-    porta = Porta(errori_connect=[FloodWait(10)] * 3)
-    with pytest.raises(FloodWait):
-        avvia(CRED, porta, store, FakeNotify(), Attese(), lambda h: False)
-    assert porta.connessioni == 3 and porta.ascolti == 0
+def test_floodwait_ripetuti_alla_connessione_non_escono_mai(store):
+    # nessun tetto di tentativi: uscire farebbe ripartire subito il container, che riconnetterebbe in pieno flood
+    porta, attese = Porta(errori_connect=[FloodWait(10)] * 8), Attese()
+    avvia(CRED, porta, store, FakeNotify(), attese, lambda h: porta.ascolti >= 1)
+    assert porta.connessioni == 9 and porta.ascolti == 1
+    assert attese.durate[:8] == [10] * 8  # ogni volta si aspetta il tempo indicato prima di riprovare
+    assert store.get_meta("sessione") == "ok"
+
+
+def test_floodwait_continuo_alla_connessione_resta_in_attesa(store):
+    porta, attese = Porta(errori_connect=[FloodWait(10)] * 50), Attese()
+    avvia(CRED, porta, store, FakeNotify(), attese, lambda h: porta.connessioni >= 20)  # poi cancellata da fuori
+    assert porta.connessioni == 20 and porta.ascolti == 0
+    assert attese.durate == [10] * 20  # mai un'uscita: dopo ogni FloodWait un'attesa
 
 
 def test_errore_generico_alla_connessione_si_propaga(store):
