@@ -536,3 +536,28 @@ def test_prova_con_limit_oltre_500_risponde_errore(store, clock):
     assert risposta is None and "500" in errore
     assert store.get_risposta(giusti)[1] is None
     assert all(limit == 500 for _, limit in port.letture)  # con 501 nessuna lettura
+
+
+def test_prova_canale_non_leggibile_non_ferma_gli_altri(store, clock):
+    port = FakePort()
+    port.errori[A.id] = ValueError("entità non in cache")
+    port.metti(post(4, text="DDR4 16GB a 45 €", canale=B, asin="B0BBBBBBBB"))
+    svc = servizio(port, store, FakeNotify(), clock)
+    rid = store.add_richiesta("prova", {"scheda": {"nome": "x", "richiedi": [["ddr4"]]}, "limit": 10}, NOW)
+    asyncio.run(svc.serve_request_once())
+    risposta, errore = store.get_risposta(rid)
+    assert errore is None
+    assert [m["msg_id"] for m in risposta["match"]] == [4] and risposta["letti"] == 1
+    assert risposta["errori"] == [{"canale": "Offerte Tech", "errore": "ValueError: entità non in cache"}]
+
+
+@pytest.mark.parametrize("errore", [FloodWait(30), SessionInvalid("revocata")])
+def test_prova_floodwait_o_sessione_si_propagano(store, clock, errore):
+    port = FakePort()
+    port.errori[B.id] = errore  # B è letto per primo
+    svc = servizio(port, store, FakeNotify(), clock)
+    rid = store.add_richiesta("prova", {"scheda": {"nome": "x", "richiedi": [["ddr4"]]}, "limit": 10}, NOW)
+    with pytest.raises(type(errore)):
+        asyncio.run(svc.serve_request_once())
+    assert type(errore).__name__ in store.get_risposta(rid)[1]
+    assert len(port.letture) == 1  # dopo un FloodWait nessun'altra lettura

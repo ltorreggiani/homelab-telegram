@@ -235,6 +235,14 @@ def test_prova_manda_la_scheda_e_stampa_i_match(store):
     assert store.list_schede() == []
 
 
+def test_prova_stampa_i_canali_non_leggibili(store):
+    risposta = {**RISPOSTA_PROVA, "errori": [{"canale": "Offerte Tech", "errore": "ValueError: entità non in cache"}]}
+    codice, out = esegui(store, ["prova"], scheda_json(), wait=serve(risposta))
+    assert codice == 0
+    assert "canale Offerte Tech non leggibile: ValueError: entità non in cache" in out.splitlines()
+    assert out.splitlines()[-1] == "letti 40 post, 2 corrispondenze"
+
+
 def test_prova_con_limit(store):
     wait = serve({"match": [], "letti": 3})
     codice, out = esegui(store, ["prova", "--limit", "20"], scheda_json(), wait=wait)

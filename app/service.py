@@ -198,22 +198,34 @@ class Service:
                 "seguiti": [c.id for c in self.store.list_canali()]}
 
     async def _prova(self, payload: dict) -> dict:
-        """Quali post la scheda avviserebbe, senza `creata`, età né deduplica e senza scrivere nulla."""
+        """Quali post la scheda avviserebbe, senza `creata`, età né deduplica e senza scrivere nulla.
+
+        Un canale che non si legge finisce in `errori` e la prova continua con gli altri; un FloodWait o una sessione
+        non valida invece si rilanciano (nessun'altra lettura durante un FloodWait).
+        """
         scheda = scheda_from_json(payload["scheda"])
         limit = payload["limit"]
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
             raise ValueError('"limit" deve essere un intero positivo')
         if limit > LIMITE_PROVA:
             raise ValueError(f'"limit" massimo {LIMITE_PROVA}')
-        match, letti = [], 0
+        match, letti, errori = [], 0, []
         for canale in self.store.list_canali():
             if scheda.canali is not None and canale.id not in scheda.canali:
                 continue
-            for p in await self.port.recent(canale.id, limit):
+            try:
+                posts = await self.port.recent(canale.id, limit)
+            except (FloodWait, SessionInvalid):
+                raise
+            except Exception as e:
+                self._errore_canale(canale, e)
+                errori.append({"canale": canale.nome, "errore": f"{type(e).__name__}: {e}"})
+                continue
+            for p in posts:
                 letti += 1
                 ok, prezzo = would_match(scheda, p)
                 if ok:
                     match.append({"canale": canale.nome, "msg_id": p.msg_id,
                                   "prezzo": None if prezzo is None else format(prezzo, "f"),
                                   "testo": p.text[:self.cfg.body_chars]})
-        return {"match": match, "letti": letti}
+        return {"match": match, "letti": letti, "errori": errori}

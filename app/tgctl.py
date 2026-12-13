@@ -141,6 +141,8 @@ def _prova(store: Store, args, stdin, clock, wait, out) -> None:
     scheda = _scheda(_leggi_json(stdin))  # prima si valida in locale: una scheda sbagliata non arriva al servizio
     risposta = _chiedi(store, "prova", {"scheda": scheda_to_json(scheda), "limit": args.limit}, clock, wait)
     match = risposta.get("match", [])
+    for e in risposta.get("errori", []):
+        out(f"canale {e['canale']} non leggibile: {e['errore']}")
     for m in match:
         prezzo = "prezzo non trovato" if m["prezzo"] is None else f"{m['prezzo']} €"
         out(f"{m['canale']} · #{m['msg_id']} · {prezzo} · {' '.join(m['testo'].split())}")
