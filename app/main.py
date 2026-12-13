@@ -22,6 +22,7 @@ from store import Store
 HEARTBEAT_S = 60  # heartbeat a Gatus ogni minuto
 SILENZIO_S = 3600  # controllo del silenzio dei canali ogni ora
 PAUSA_RICHIESTE_S = 1  # coda di tgctl vuota: si riguarda dopo un secondo
+TENTATIVI_CONNESSIONE = 3  # FloodWait alla connessione: si aspetta e si riprova, poi si esce (il container riparte)
 USCITA_SESSIONE_OCCUPATA = 3
 
 
@@ -52,7 +53,9 @@ async def serve(cfg: Config, port: TgPort, store: Store, notify: Notify, clock=_
                 health: Health | None = None) -> None:
     """Il servizio. Senza credenziali o con la sessione non valida avvisa e resta fermo (`park`), senza uscire.
 
-    Un guasto di un ciclo (diverso da FloodWait e sessione non valida) ferma tutto e si rilancia: il container riparte.
+    Un FloodWait alla connessione si segnala, si aspetta e si riprova (al massimo `TENTATIVI_CONNESSIONE` volte); un
+    FloodWait in un ciclo si segnala, si aspetta e il ciclo riparte. Un guasto di un ciclo (diverso da FloodWait e
+    sessione non valida) o un errore alla connessione fermano tutto e si rilanciano: il container riparte.
     """
     health = health or Health(store, notify, cfg, clock)
     if cfg.api_id is None or cfg.api_hash is None:
@@ -62,11 +65,18 @@ async def serve(cfg: Config, port: TgPort, store: Store, notify: Notify, clock=_
         return
     service = Service(port, store, notify, cfg, clock)
     port.on_post(service.handle_post)  # prima della connessione: anche i post recuperati con catch_up passano di qui
-    try:
-        await port.connect()
-    except SessionInvalid as e:
-        await _sessione_non_valida(health, e)
-        return
+    for tentativo in range(1, TENTATIVI_CONNESSIONE + 1):
+        try:
+            await port.connect()
+            break
+        except SessionInvalid as e:
+            await _sessione_non_valida(health, port, e)
+            return
+        except FloodWait as e:
+            health.flood(e.seconds)
+            if tentativo == TENTATIVI_CONNESSIONE:
+                raise
+            await sleep(e.seconds)
     store.set_meta("connesso_alle", clock().isoformat())
     store.set_meta(META_SESSIONE, "ok")
 
@@ -85,7 +95,7 @@ async def serve(cfg: Config, port: TgPort, store: Store, notify: Notify, clock=_
 
     async def battito():
         while True:
-            await health.heartbeat(True)
+            await health.heartbeat(port.is_connected())
             await sleep(HEARTBEAT_S)
 
     async def silenzio():
@@ -102,11 +112,16 @@ async def serve(cfg: Config, port: TgPort, store: Store, notify: Notify, clock=_
     except* SessionInvalid as gruppo:
         revocata = gruppo.exceptions[0]  # gli altri cicli sono già stati cancellati: nessun'altra richiesta
     if revocata is not None:
-        await _sessione_non_valida(health, revocata)
+        await _sessione_non_valida(health, port, revocata)
 
 
-async def _sessione_non_valida(health: Health, e: BaseException) -> None:
+async def _sessione_non_valida(health: Health, port: TgPort, e: BaseException) -> None:
+    """Avviso critical e attesa per sempre, ma prima si chiude la connessione: fermi non si resta collegati."""
     print(f"telegram: sessione non valida ({e}): rifare login; servizio in attesa", file=sys.stderr)
+    try:
+        await port.disconnect()
+    except Exception as errore:
+        print(f"telegram: disconnessione fallita: {type(errore).__name__}: {errore}", file=sys.stderr)
     health.session_invalid()
     await health.park()
 

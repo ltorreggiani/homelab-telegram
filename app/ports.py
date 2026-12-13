@@ -37,3 +37,9 @@ class TgPort(Protocol):
 
     async def run_forever(self) -> None:
         """Resta in ascolto finché la connessione cade."""
+
+    def is_connected(self) -> bool:
+        """Vero se la connessione a Telegram è aperta."""
+
+    async def disconnect(self) -> None:
+        """Chiude la connessione (prima di restare fermi con la sessione non valida)."""

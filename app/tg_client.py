@@ -18,17 +18,9 @@ from post import Post
 from store import Canale
 from telethon import TelegramClient, errors, events, types, utils
 
-# Errori che vogliono dire «sessione da rifare»: revocata, account disattivato, chiave duplicata o 2FA richiesta
-# fuori dal login interattivo.
-_SESSIONE_NON_VALIDA = (
-    errors.AuthKeyUnregisteredError,
-    errors.SessionRevokedError,
-    errors.SessionExpiredError,
-    errors.UserDeactivatedBanError,
-    errors.UserDeactivatedError,
-    errors.AuthKeyDuplicatedError,
-    errors.SessionPasswordNeededError,
-)
+# Errori che vogliono dire «sessione da rifare»: tutta la famiglia 401 (chiave non registrata o non valida, sessione
+# revocata o scaduta, account disattivato, 2FA richiesta fuori dal login interattivo) più la chiave duplicata.
+_SESSIONE_NON_VALIDA = (errors.UnauthorizedError, errors.AuthKeyDuplicatedError)
 
 
 class SessionBusy(Exception):
@@ -85,12 +77,14 @@ def _urls(msg) -> tuple[str, ...]:
 
 
 def post_from_message(msg, chat, edited: bool = False) -> Post | None:
-    """Converte un messaggio Telethon in `Post`; `None` se non è un post di canale (privati, gruppi, supergruppi).
+    """Converte un messaggio Telethon in `Post`; `None` se non è un post di canale (privati, gruppi, supergruppi,
+    messaggi di servizio o vuoti).
 
     La data è quella originale del post (UTC con fuso) anche per le modifiche; un post senza testo né URL
     (foto muta, sondaggio) diventa un `Post` con testo vuoto.
     """
-    if not isinstance(msg.peer_id, types.PeerChannel) or not getattr(msg, "post", False):
+    # la classe vera: un messaggio di servizio (post fissato…) o vuoto ha anch'esso `post`, ma non è un post
+    if not isinstance(msg, types.Message) or not isinstance(msg.peer_id, types.PeerChannel) or not msg.post:
         return None
     channel_id = utils.get_peer_id(msg.peer_id)
     data = msg.date if msg.date.tzinfo is not None else msg.date.replace(tzinfo=timezone.utc)
@@ -131,23 +125,48 @@ class TelethonPort:
         self._handler = handler
 
     async def connect(self) -> None:
-        # flood_sleep_threshold=0: nessuna attesa silenziosa, ogni FloodWait arriva al servizio che lo segnala
-        self.client = TelegramClient(str(self.session), self.api_id, self.api_hash,
-                                     catch_up=True, sequential_updates=True, flood_sleep_threshold=0)
-        # tutti i post nuovi e modificati, senza `chats`: il filtro sui canali seguiti è in Service.handle_post
-        self.client.add_event_handler(self._nuovo, events.NewMessage())
-        self.client.add_event_handler(self._modificato, events.MessageEdited())
-        with _traduci():
-            await self.client.connect()
-            autorizzato = await self.client.is_user_authorized()
-        _proteggi(self.session.parent)
-        if not autorizzato:
-            raise SessionInvalid("sessione non autorizzata: rifare login")
+        """Connette e verifica la sessione con una richiesta vera (`get_me`).
+
+        Solo gli errori di sessione diventano `SessionInvalid`; un FloodWait diventa `FloodWait`, ogni altro errore
+        (rete, errore 500) si propaga così com'è. Se fallisce, la connessione si chiude prima di sollevare.
+        Un nuovo tentativo riusa lo stesso client: mai due client per la stessa sessione.
+        """
+        if self.client is None:
+            # flood_sleep_threshold=0: nessuna attesa silenziosa, ogni FloodWait arriva al servizio che lo segnala
+            self.client = TelegramClient(str(self.session), self.api_id, self.api_hash,
+                                         catch_up=True, sequential_updates=True, flood_sleep_threshold=0)
+            # tutti i post nuovi e modificati, senza `chats`: il filtro sui canali seguiti è in Service.handle_post
+            self.client.add_event_handler(self._nuovo, events.NewMessage())
+            self.client.add_event_handler(self._modificato, events.MessageEdited())
+        try:
+            with _traduci():
+                await self.client.connect()
+                # non is_user_authorized: rende False per qualunque errore RPC, anche un FloodWait o un 500
+                me = await self.client.get_me()  # None solo se la sessione non è autorizzata
+            if me is None:
+                raise SessionInvalid("sessione non autorizzata: rifare login")
+        except BaseException:
+            with contextlib.suppress(Exception):  # l'errore che conta è quello originale
+                await self.disconnect()
+            raise
+        finally:
+            _proteggi(self.session.parent)
+
+    def is_connected(self) -> bool:
+        return self.client is not None and bool(self.client.is_connected())
+
+    async def disconnect(self) -> None:
+        if self.client is not None:
+            await self.client.disconnect()
 
     async def _inoltra(self, event, edited: bool) -> None:
         if self._handler is None:
             return
-        p = post_from_message(event.message, await event.get_chat(), edited)
+        try:
+            chat = await event.get_chat()
+        except Exception:  # la chat serve solo per nome e username: senza, il post vale lo stesso
+            chat = getattr(event, "chat", None)
+        p = post_from_message(event.message, chat, edited)
         if p is not None:
             await self._handler(p)
 
@@ -176,7 +195,14 @@ class TelethonPort:
         return canali
 
     async def run_forever(self) -> None:
+        """Ascolta finché la connessione cade.
+
+        Telethon chiude la connessione quando l'ascolto finisce (anche per un FloodWait): al giro successivo si
+        riconnette lo stesso client.
+        """
         with _traduci():
+            if not self.client.is_connected():
+                await self.client.connect()
             await self.client.run_until_disconnected()
 
 

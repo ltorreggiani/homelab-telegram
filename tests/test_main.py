@@ -26,44 +26,49 @@ def clock():
 
 
 class HealthProva(Health):
-    """`park` torna subito invece di dormire per sempre; conta gli heartbeat."""
+    """`park` torna subito invece di dormire per sempre; registra gli heartbeat e se la porta era connessa al park."""
 
-    def __init__(self, *a, **kw):
+    def __init__(self, *a, porta=None, **kw):
         super().__init__(*a, **kw)
+        self.porta = porta
         self.parcheggiato = 0
         self.battiti = 0
+        self.stati: list[bool] = []
+        self.connessa_al_park: list[bool] = []
 
     async def heartbeat(self, connected):
         self.battiti += 1
+        self.stati.append(connected)
         await super().heartbeat(connected)
 
     async def park(self):
         self.parcheggiato += 1
+        if self.porta is not None:
+            self.connessa_al_park.append(self.porta.is_connected())
 
 
 class Attese:
-    """`sleep` finto: registra la durata e cede il controllo senza aspettare."""
+    """`sleep` finto: registra la durata (anche in `diario`, se c'è) e cede il controllo senza aspettare."""
 
-    def __init__(self):
+    def __init__(self, diario=None):
         self.durate = []
+        self.diario = diario
 
     async def __call__(self, s):
         self.durate.append(s)
+        if self.diario is not None:
+            self.diario.append(("attesa", s))
         await asyncio.sleep(0)
 
 
 class Porta(FakePort):
     """Come FakePort, ma `run_forever` resta in ascolto e può sollevare un'eccezione alla prima chiamata."""
 
-    def __init__(self, *a, errore_connect=None, errore_ascolto=None, termina=False, **kw):
+    def __init__(self, *a, errori_connect=(), errore_ascolto=None, termina=False, **kw):
         super().__init__(*a, **kw)
-        self.errore_connect, self.errore_ascolto, self.termina = errore_connect, errore_ascolto, termina
+        self.errori_connect = list(errori_connect)
+        self.errore_ascolto, self.termina = errore_ascolto, termina
         self.ascolti = 0
-
-    async def connect(self):
-        await super().connect()
-        if self.errore_connect is not None:
-            raise self.errore_connect
 
     async def run_forever(self):
         self.ascolti += 1
@@ -84,7 +89,7 @@ def store(tmp_path):
 
 def avvia(cfg, porta, store, notify, attese, finche, giri=2000):
     """Fa girare `serve` finché `finche()` è vero (o termina da sola), poi la cancella; restituisce la Health."""
-    health = HealthProva(store, notify, cfg, clock)
+    health = HealthProva(store, notify, cfg, clock, porta=porta)
 
     async def corsa():
         task = asyncio.create_task(main.serve(cfg, porta, store, notify, clock=clock, sleep=attese, health=health))
@@ -111,9 +116,10 @@ def test_credenziali_mancanti_parcheggia_senza_connettersi(store):
 
 
 def test_sessione_non_valida_alla_connessione_parcheggia(store):
-    porta, notify = Porta(errore_connect=SessionInvalid("revocata")), FakeNotify()
+    porta, notify = Porta(errori_connect=[SessionInvalid("revocata")]), FakeNotify()
     h = avvia(CRED, porta, store, notify, Attese(), lambda h: False)
     assert h.parcheggiato == 1 and porta.ascolti == 0
+    assert h.connessa_al_park == [False]
     assert store.get_meta("sessione") == "revocata"
     assert [(c["title"], c["level"]) for c in notify.calls] == [("Telegram: sessione non valida", "critical")]
 
@@ -129,19 +135,72 @@ def test_connesso_scrive_meta_e_fa_girare_i_cicli(store):
     assert (A.id, CRED.reconcile_limit) in porta.letture  # controllo attivo fatto dopo l'attesa
     assert {CRED.reconcile_every.total_seconds(), 60, 3600, 1} <= set(attese.durate)
     assert h.parcheggiato == 0 and notify.calls == []
+    assert all(h.stati)  # connessa: heartbeat con success=true
 
 
-def test_floodwait_avvisa_aspetta_e_riprende(store):
+def test_floodwait_alla_connessione_aspetta_e_riprova(store):
+    porta, notify, attese = Porta(errori_connect=[FloodWait(600)]), FakeNotify(), Attese()
+    avvia(CRED, porta, store, notify, attese, lambda h: porta.ascolti >= 1)
+    assert porta.connessioni == 2 and attese.durate[0] == 600
+    assert store.get_meta("sessione") == "ok"
+    assert [(c["title"], c["level"]) for c in notify.calls] == [("Telegram: FloodWait", "timeSensitive")]
+
+
+def test_floodwait_alla_connessione_per_tre_volte_esce(store):
+    porta = Porta(errori_connect=[FloodWait(10)] * 3)
+    with pytest.raises(FloodWait):
+        avvia(CRED, porta, store, FakeNotify(), Attese(), lambda h: False)
+    assert porta.connessioni == 3 and porta.ascolti == 0
+
+
+def test_errore_generico_alla_connessione_si_propaga(store):
+    porta, notify = Porta(errori_connect=[ConnectionError("rete giù")]), FakeNotify()
+    with pytest.raises(ConnectionError):
+        avvia(CRED, porta, store, notify, Attese(), lambda h: False)
+    assert store.get_meta("sessione") is None and notify.calls == []  # non è una sessione revocata
+
+
+def test_heartbeat_non_connesso_manda_false(store):
+    class Staccata(Porta):
+        def is_connected(self):
+            return False
+
+    h = avvia(CRED, Staccata(), store, FakeNotify(), Attese(), lambda h: h.battiti >= 1)
+    assert h.stati[0] is False
+
+
+def test_floodwait_dal_controllo_attivo_avvisa_e_aspetta_prima_di_rileggere(store):
+    diario = []
+
+    class Diario(Porta):
+        async def recent(self, channel_id, limit):
+            diario.append(("lettura", channel_id))
+            return await super().recent(channel_id, limit)
+
+    porta, notify = Diario(), FakeNotify()
+    porta.errori[A.id] = FloodWait(600)
+    attese = Attese(diario)
+    avvia(CRED, porta, store, notify, attese, lambda h: diario.count(("lettura", A.id)) >= 2)
+    eventi = [e for e in diario if e[0] == "lettura" or e[1] in (600, CRED.reconcile_every.total_seconds())]
+    prima = eventi.index(("lettura", A.id))
+    seconda = eventi.index(("lettura", A.id), prima + 1)
+    assert ("attesa", 600) in eventi[prima:seconda]  # nessuna nuova lettura prima della fine dell'attesa
+    assert ("Telegram: FloodWait", "timeSensitive") in [(c["title"], c["level"]) for c in notify.calls]
+
+
+def test_floodwait_in_ascolto_avvisa_aspetta_e_riascolta(store):
+    # la porta vera si riconnette in `run_forever` (vedi test_tg_client): qui conta che serve aspetti e richiami
     porta, notify, attese = Porta(errore_ascolto=FloodWait(600)), FakeNotify(), Attese()
     avvia(CRED, porta, store, notify, attese, lambda h: porta.ascolti >= 2)
     assert porta.ascolti == 2 and 600 in attese.durate
     assert [(c["title"], c["level"]) for c in notify.calls] == [("Telegram: FloodWait", "timeSensitive")]
 
 
-def test_sessione_revocata_in_ascolto_parcheggia(store):
+def test_sessione_revocata_in_ascolto_parcheggia_disconnesso(store):
     porta, notify = Porta(errore_ascolto=SessionInvalid("revocata")), FakeNotify()
     h = avvia(CRED, porta, store, notify, Attese(), lambda h: False)
     assert h.parcheggiato == 1 and store.get_meta("sessione") == "revocata"
+    assert h.connessa_al_park == [False] and porta.disconnessioni == 1
 
 
 def test_ciclo_guasto_ferma_il_servizio(store, capsys):

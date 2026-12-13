@@ -214,7 +214,7 @@ def test_canale_che_fallisce_non_ferma_gli_altri(store, clock, capsys):
 def test_floodwait_o_sessione_ferma_le_letture_ma_avvisa_il_gia_letto(store, clock, errore):
     store.set_canali([A, B, C])
     ordine = [c.id for c in store.list_canali()]
-    primo, secondo, terzo = ordine
+    primo, secondo, _ = ordine
     nuova(store)
     port, notify = FakePort(), FakeNotify()
     port.metti(post(1, canale=next(c for c in (A, B, C) if c.id == primo), asin="B0AAAAAAAA"))

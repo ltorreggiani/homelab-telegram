@@ -15,6 +15,9 @@ class FakePort:
         self.connessioni = 0
         self.letture: list[tuple[int, int]] = []  # (canale, limit) di ogni `recent`
         self.durante: dict[int, object] = {}  # canale -> coroutine function eseguita dentro `recent` (update live in mezzo)
+        self.errori_connect: list[Exception] = []  # sollevati in ordine, uno per ogni `connect`
+        self.connesso = False
+        self.disconnessioni = 0
 
     def metti(self, *posts: Post) -> None:
         for p in posts:
@@ -22,6 +25,16 @@ class FakePort:
 
     async def connect(self) -> None:
         self.connessioni += 1
+        if self.errori_connect:
+            raise self.errori_connect.pop(0)
+        self.connesso = True
+
+    def is_connected(self) -> bool:
+        return self.connesso
+
+    async def disconnect(self) -> None:
+        self.disconnessioni += 1
+        self.connesso = False
 
     def on_post(self, handler) -> None:
         self.handler = handler
