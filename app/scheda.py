@@ -2,8 +2,9 @@
 
 La scheda è il JSON che descrive cosa cercare nei post dei canali:
 {"nome", "prezzo_max": numero|stringa|null, "richiedi": [[..]], "escludi": [..], "canali": [id]|null,
-"attiva": bool, "creata": ISO 8601}. `richiedi` è obbligatorio: ogni gruppo ha bisogno di almeno un termine
-nel testo (senza, la scheda avviserebbe per qualsiasi post). `escludi` scarta il post se compare un termine.
+"attiva": bool, "creata": ISO 8601}; nessun'altra chiave, e `canali` null (tutti) oppure una lista non vuota.
+`richiedi` è obbligatorio: ogni gruppo ha bisogno di almeno un termine nel testo (senza, la scheda avviserebbe per
+qualsiasi post). `escludi` scarta il post se compare un termine.
 Il confronto è permissivo sulla scrittura (maiuscole, accenti, separatori).
 """
 
@@ -61,7 +62,15 @@ def _creata(value) -> datetime | None:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
 
+CHIAVI = ("nome", "prezzo_max", "richiedi", "escludi", "canali", "attiva", "creata")
+
+
 def scheda_from_json(data: dict, id: int | None = None) -> Scheda:
+    """Valida il JSON di una scheda. Una chiave sconosciuta si rifiuta: un refuso (`prezo_max`) toglierebbe in
+    silenzio il prezzo massimo."""
+    ignote = [k for k in data if k not in CHIAVI]
+    if ignote:
+        raise ValueError(f'scheda non valida: chiave sconosciuta "{ignote[0]}" (ammesse: {", ".join(CHIAVI)})')
     nome = data.get("nome")
     if not isinstance(nome, str) or not nome.strip():
         raise ValueError('scheda non valida: "nome" deve essere una stringa non vuota')
@@ -78,6 +87,8 @@ def scheda_from_json(data: dict, id: int | None = None) -> Scheda:
         if not (isinstance(canali, list)
                 and all(isinstance(c, int) and not isinstance(c, bool) for c in canali)):
             raise ValueError('scheda non valida: "canali" deve essere una lista di id numerici o null')
+        if not canali:
+            raise ValueError('scheda non valida: "canali" non può essere una lista vuota (null = tutti i canali)')
         canali = tuple(canali)
     attiva = data.get("attiva", True)
     if not isinstance(attiva, bool):

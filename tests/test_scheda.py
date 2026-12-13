@@ -82,7 +82,21 @@ def test_prezzo_max_numero_o_stringa_con_virgola():
     ({"nome": "x", "richiedi": [["a"]], "canali": "uno"}, "canali"),
     ({"nome": "x", "richiedi": [["a"]], "canali": ["a"]}, "canali"),
     ({"nome": "x", "richiedi": [["a"]], "attiva": "si"}, "attiva"),
+    ({"nome": "x", "richiedi": [["a"]], "canali": []}, "canali"),
+    ({"nome": "x", "richiedi": [["a"]], "prezo_max": 30}, "prezo_max"),
+    ({"nome": "x", "richiedi": [["a"]], "id": 3}, '"id"'),
 ])
 def test_scheda_non_valida(dati, campo):
     with pytest.raises(ValueError, match=campo):
         scheda_from_json(dati)
+
+
+def test_chiave_sconosciuta_rifiutata_e_nominata():
+    with pytest.raises(ValueError, match=r'chiave sconosciuta "prezo_max"'):
+        scheda_from_json({"nome": "x", "richiedi": [["a"]], "prezo_max": 30})
+
+
+def test_canali_lista_vuota_rifiutata_null_vuol_dire_tutti():
+    with pytest.raises(ValueError, match="null"):
+        scheda_from_json({"nome": "x", "richiedi": [["a"]], "canali": []})
+    assert scheda_from_json({"nome": "x", "richiedi": [["a"]], "canali": None}).canali is None

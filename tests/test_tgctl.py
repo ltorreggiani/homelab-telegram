@@ -69,6 +69,12 @@ def test_nuova_scheda_non_valida_esce_con_2_e_nomina_il_campo(store):
     assert store.list_schede() == []
 
 
+def test_nuova_con_chiave_sconosciuta_esce_con_2_e_la_nomina(store):
+    codice, out = esegui(store, ["nuova"], scheda_json(prezo_max="30"))
+    assert codice == 2 and "prezo_max" in out
+    assert store.list_schede() == []
+
+
 def test_json_non_valido_o_non_oggetto(store):
     codice, out = esegui(store, ["nuova"], "{non json")
     assert codice == 2 and "JSON" in out
