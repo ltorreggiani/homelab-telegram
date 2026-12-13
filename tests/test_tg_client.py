@@ -315,6 +315,52 @@ def test_porta_get_chat_fallita_non_perde_il_post(tmp_path, finto, chat):
     assert p.msg_id == 3 and p.channel_name == ("Offerte Tech" if chat else "-1001234567890")
 
 
+class Evento:
+    """Evento finto: registra ogni `get_chat` (che in Telethon può fare richieste a Telegram)."""
+
+    def __init__(self, msg, chat=None):
+        self.message, self.chat = msg, chat
+        self.richieste_chat = 0
+
+    async def get_chat(self):
+        self.richieste_chat += 1
+        return CANALE
+
+
+@pytest.mark.parametrize("msg", [
+    messaggio("ciao", peer=types.PeerUser(5), post=False),  # messaggio privato
+    messaggio("ciao", peer=types.PeerChat(7), post=False),  # gruppo base
+    messaggio("ciao", post=False),  # supergruppo: peer canale, ma non è un post
+    types.MessageService(id=11, peer_id=types.PeerChannel(1234567890), date=DATA, post=True,
+                         action=types.MessageActionPinMessage()),
+], ids=["privato", "gruppo", "supergruppo", "servizio"])
+def test_porta_messaggi_non_di_canale_nessuna_richiesta(tmp_path, finto, msg):
+    _, c, ricevuti = _connessa(tmp_path)
+    for cb, _ev in c.handlers:  # nuovi e modificati
+        evento = Evento(msg)
+        asyncio.run(cb(evento))
+        assert evento.richieste_chat == 0
+    assert ricevuti == []
+
+
+def test_porta_post_con_chat_nota_non_chiede_la_chat(tmp_path, finto):
+    _, c, ricevuti = _connessa(tmp_path)
+    nuovo = next(cb for cb, ev in c.handlers if type(ev).__name__ == "NewMessage")
+    evento = Evento(messaggio("offerta", id=4), chat=SimpleNamespace(title="Dalla cache", username=None))
+    asyncio.run(nuovo(evento))
+    assert evento.richieste_chat == 0
+    (p,) = ricevuti
+    assert p.channel_name == "Dalla cache"
+
+
+def test_porta_post_senza_chat_la_chiede(tmp_path, finto):
+    _, c, ricevuti = _connessa(tmp_path)
+    nuovo = next(cb for cb, ev in c.handlers if type(ev).__name__ == "NewMessage")
+    evento = Evento(messaggio("offerta", id=5))
+    asyncio.run(nuovo(evento))
+    assert evento.richieste_chat == 1 and ricevuti[0].channel_name == "Offerte Tech"
+
+
 def test_porta_recent_e_dialogs(tmp_path, finto):
     porta, c, _ = _connessa(tmp_path)
     c.messaggi = [messaggio("b", id=2), messaggio("a", id=1), messaggio("supergruppo", id=0, post=False),

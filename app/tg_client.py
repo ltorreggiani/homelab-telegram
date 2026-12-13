@@ -76,6 +76,14 @@ def _urls(msg) -> tuple[str, ...]:
     return tuple(dict.fromkeys(u for u in trovati if u))
 
 
+def _post_di_canale(msg) -> bool:
+    """Vero solo per un post di canale; nessuna richiesta a Telegram.
+
+    Serve la classe vera: un messaggio di servizio (post fissato…) o vuoto ha anch'esso `post`, ma non è un post.
+    """
+    return isinstance(msg, types.Message) and isinstance(msg.peer_id, types.PeerChannel) and bool(msg.post)
+
+
 def post_from_message(msg, chat, edited: bool = False) -> Post | None:
     """Converte un messaggio Telethon in `Post`; `None` se non è un post di canale (privati, gruppi, supergruppi,
     messaggi di servizio o vuoti).
@@ -83,8 +91,7 @@ def post_from_message(msg, chat, edited: bool = False) -> Post | None:
     La data è quella originale del post (UTC con fuso) anche per le modifiche; un post senza testo né URL
     (foto muta, sondaggio) diventa un `Post` con testo vuoto.
     """
-    # la classe vera: un messaggio di servizio (post fissato…) o vuoto ha anch'esso `post`, ma non è un post
-    if not isinstance(msg, types.Message) or not isinstance(msg.peer_id, types.PeerChannel) or not msg.post:
+    if not _post_di_canale(msg):
         return None
     channel_id = utils.get_peer_id(msg.peer_id)
     data = msg.date if msg.date.tzinfo is not None else msg.date.replace(tzinfo=timezone.utc)
@@ -160,12 +167,19 @@ class TelethonPort:
             await self.client.disconnect()
 
     async def _inoltra(self, event, edited: bool) -> None:
-        if self._handler is None:
+        """Inoltra al servizio i soli post di canale.
+
+        Prima il filtro, senza rete: privati e gruppi escono subito, senza chiedere la chat (`get_chat` può fare
+        richieste a Telegram sull'account). La chat arrivata con l'update basta; la si chiede solo se manca.
+        """
+        if self._handler is None or not _post_di_canale(event.message):
             return
-        try:
-            chat = await event.get_chat()
-        except Exception:  # la chat serve solo per nome e username: senza, il post vale lo stesso
-            chat = getattr(event, "chat", None)
+        chat = getattr(event, "chat", None)
+        if chat is None:
+            try:
+                chat = await event.get_chat()
+            except Exception:  # la chat serve solo per nome e username: senza, il post vale lo stesso
+                chat = None
         p = post_from_message(event.message, chat, edited)
         if p is not None:
             await self._handler(p)
