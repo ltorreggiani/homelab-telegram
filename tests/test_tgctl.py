@@ -236,8 +236,19 @@ def test_prova_con_limit(store):
     assert out.strip() == "letti 3 post, 0 corrispondenze"
 
 
-def test_prova_limit_non_valido(store):
-    assert esegui(store, ["prova", "--limit", "0"], scheda_json(), wait=serve({}))[0] == 2
+@pytest.mark.parametrize("limit", ["0", "-3", "501"])
+def test_prova_limit_non_valido(store, limit):
+    codice, out = esegui(store, ["prova", "--limit", limit], scheda_json(), wait=serve({}))
+    assert codice == 2
+    assert store.db.execute("SELECT COUNT(*) FROM richieste").fetchone()[0] == 0  # nessuna richiesta al servizio
+    if limit == "501":
+        assert "--limit massimo 500" in out
+
+
+def test_prova_limit_massimo_ammesso(store):
+    wait = serve({"match": [], "letti": 0})
+    assert esegui(store, ["prova", "--limit", "500"], scheda_json(), wait=wait)[0] == 0
+    assert wait.visto["payload"]["limit"] == 500
 
 
 def test_prova_scheda_non_valida_non_chiede_nulla(store):

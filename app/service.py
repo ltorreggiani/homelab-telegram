@@ -9,7 +9,7 @@ import sys
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 
-from config import Config
+from config import LIMITE_PROVA, Config
 from pipeline import GRUPPO, LIVELLO, Notify, deliver, evaluate, would_match
 from ports import FloodWait, SessionInvalid, TgPort
 from post import Post
@@ -203,6 +203,8 @@ class Service:
         limit = payload["limit"]
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
             raise ValueError('"limit" deve essere un intero positivo')
+        if limit > LIMITE_PROVA:
+            raise ValueError(f'"limit" massimo {LIMITE_PROVA}')
         match, letti = [], 0
         for canale in self.store.list_canali():
             if scheda.canali is not None and canale.id not in scheda.canali:

@@ -6,7 +6,7 @@
   tgctl modifica ID                 scheda JSON da stdin (`creata` e stato attiva restano quelli originali)
   tgctl spegni ID | riattiva ID
   tgctl canali                      chiede al servizio le chat; con `--salva ID[,ID…]` sceglie quali seguire
-  tgctl prova [--limit N]           scheda JSON da stdin: cosa avviserebbe sugli ultimi N post per canale (200)
+  tgctl prova [--limit N]           scheda JSON da stdin: cosa avviserebbe sugli ultimi N post per canale (200, max 500)
   tgctl stato                       ultimo post per canale, connessione, sessione, modalità prova, schede attive
 
 Il servizio ha l'unica connessione a Telegram: `tgctl` non ne apre mai una, parla con lui solo attraverso la
@@ -23,7 +23,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from config import Config
+from config import LIMITE_PROVA, Config
 from scheda import scheda_from_json, scheda_to_json
 from store import Canale, Store
 
@@ -136,6 +136,8 @@ def _canali(store: Store, args, clock, wait, out) -> None:
 def _prova(store: Store, args, stdin, clock, wait, out) -> None:
     if args.limit < 1:
         raise InputError('"--limit" deve essere un intero positivo')
+    if args.limit > LIMITE_PROVA:
+        raise InputError(f"--limit massimo {LIMITE_PROVA}")
     scheda = _scheda(_leggi_json(stdin))  # prima si valida in locale: una scheda sbagliata non arriva al servizio
     risposta = _chiedi(store, "prova", {"scheda": scheda_to_json(scheda), "limit": args.limit}, clock, wait)
     match = risposta.get("match", [])
@@ -169,7 +171,8 @@ def parser() -> argparse.ArgumentParser:
     canali = sub.add_parser("canali", help="elenca le chat o sceglie i canali da seguire")
     canali.add_argument("--salva", metavar="ID[,ID…]", help="segue esattamente questi canali")
     prova = sub.add_parser("prova", help="prova una scheda (JSON da stdin) sui post recenti")
-    prova.add_argument("--limit", type=int, default=200, help="post letti per canale (default 200)")
+    prova.add_argument("--limit", type=int, default=200,
+                       help=f"post letti per canale (default 200, massimo {LIMITE_PROVA})")
     return p
 
 

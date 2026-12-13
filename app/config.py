@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 _VERO = {"1", "true", "yes", "si", "sì", "on"}
+LIMITE_PROVA = 500  # `tgctl prova --limit`: post letti al massimo per canale (GetHistory sull'account principale)
 
 
 def _opt(env: Mapping[str, str], key: str) -> str | None:

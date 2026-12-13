@@ -522,3 +522,17 @@ def test_svuotamento_guasto_scrive_e_il_ciclo_resta_vivo(store, clock, capsys, m
     asyncio.run(corsa())
     assert len(notify.calls) == 1  # il post sano è avvisato
     assert "scheda guasta" in capsys.readouterr().err
+
+
+def test_prova_con_limit_oltre_500_risponde_errore(store, clock):
+    port = FakePort()
+    svc = servizio(port, store, FakeNotify(), clock)
+    scheda = {"nome": "x", "richiedi": [["a"]]}
+    troppi = store.add_richiesta("prova", {"scheda": scheda, "limit": 501}, NOW)
+    giusti = store.add_richiesta("prova", {"scheda": scheda, "limit": 500}, NOW)
+    for _ in range(2):
+        asyncio.run(svc.serve_request_once())
+    risposta, errore = store.get_risposta(troppi)
+    assert risposta is None and "500" in errore
+    assert store.get_risposta(giusti)[1] is None
+    assert all(limit == 500 for _, limit in port.letture)  # con 501 nessuna lettura
