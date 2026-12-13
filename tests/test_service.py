@@ -1,0 +1,196 @@
+"""Nucleo del servizio: filtro dei canali, riconciliazione, update persi, richieste di tgctl (con una porta finta)."""
+
+import asyncio
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from config import Config
+from ports import FloodWait
+from post import Post
+from scheda import Scheda
+from service import Service
+from store import Canale, Store
+from fakes import FakeNotify, FakePort
+
+NOW = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
+A = Canale(-1001, "Offerte Tech", None, False)
+B = Canale(-1002, "Altro canale", "altro", False)
+C = Canale(-1003, "Non seguito", None, True)
+CFG = Config()
+
+
+class Orologio:
+    def __init__(self):
+        self.now = NOW
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture
+def store(tmp_path):
+    s = Store(tmp_path / "t.db")
+    s.set_canali([A, B])
+    return s
+
+
+@pytest.fixture
+def clock():
+    return Orologio()
+
+
+def nuova(store, nome="RAM DDR4", richiedi=(("ddr4",),), prezzo_max=None, creata=None):
+    s = Scheda(id=None, nome=nome, prezzo_max=prezzo_max, richiedi=richiedi, escludi=(), canali=None)
+    return store.add_scheda(s, creata or NOW - timedelta(days=1))
+
+
+def post(msg_id=1, text="RAM DDR4 16GB a 40 €", canale=A, date=None, asin="B0ABCDEFGH", edited=False):
+    return Post(channel_id=canale.id, channel_name=canale.nome, channel_username=canale.username,
+                msg_id=msg_id, date=date or NOW - timedelta(minutes=10), text=text,
+                urls=(f"https://www.amazon.it/dp/{asin}",), edited=edited)
+
+
+def servizio(port, store, notify, clock, cfg=CFG):
+    return Service(port, store, notify, cfg, clock)
+
+
+def test_post_di_canale_non_seguito_ignorato(store, clock):
+    nuova(store)
+    port, notify = FakePort(), FakeNotify()
+    svc = servizio(port, store, notify, clock)
+    asyncio.run(svc.handle_post(post(5, canale=C)))
+    assert notify.calls == []
+    assert store.last_msg_id(C.id) is None
+    # un canale seguito invece passa: avviso, id letto e ultima lettura aggiornati
+    asyncio.run(svc.handle_post(post(6, canale=A)))
+    assert len(notify.calls) == 1
+    assert store.last_msg_id(A.id) == 6
+    assert store.last_seen_at(A.id) == NOW
+
+
+def test_modifica_non_alza_last_msg_id(store, clock):
+    nuova(store)
+    svc = servizio(FakePort(), store, FakeNotify(), clock)
+    asyncio.run(svc.handle_post(post(5)))
+    asyncio.run(svc.handle_post(post(9, edited=True, asin="B0ZZZZZZZZ")))
+    assert store.last_msg_id(A.id) == 5
+
+
+def test_riconciliazione_riprova_dopo_bark_giu(store, clock):
+    nuova(store)
+    port, notify = FakePort(), FakeNotify(result=False)
+    port.metti(post(1))
+    svc = servizio(port, store, notify, clock)
+    asyncio.run(svc.reconcile_once())
+    assert len(notify.calls) == 1
+    assert store.get_notified(1, "asin:B0ABCDEFGH") is None  # non segnato: Bark non ha consegnato
+    notify.result = True
+    asyncio.run(svc.reconcile_once())
+    assert len(notify.calls) == 2
+    assert store.get_notified(1, "asin:B0ABCDEFGH") is not None
+    asyncio.run(svc.reconcile_once())  # ora la deduplica tiene zitto
+    assert len(notify.calls) == 2
+    assert (A.id, CFG.reconcile_limit) in port.letture
+
+
+def test_riconciliazione_non_riprova_oltre_le_6_ore(store, clock):
+    nuova(store)
+    port, notify = FakePort(), FakeNotify(result=False)
+    port.metti(post(1, date=NOW - timedelta(hours=7)))
+    asyncio.run(servizio(port, store, notify, clock).reconcile_once())
+    assert notify.calls == []
+
+
+def test_update_perso_conta_e_avvisa_una_volta_al_giorno(store, clock):
+    port, notify = FakePort(), FakeNotify()
+    store.set_last_msg_id(A.id, 5, NOW - timedelta(minutes=30))
+    port.metti(post(4, text="vecchio"), post(5, text="noto"), post(6, text="perso"), post(7, text="perso"))
+    svc = servizio(port, store, notify, clock)
+    asyncio.run(svc.reconcile_once())
+    assert len(notify.calls) == 1
+    c = notify.calls[0]
+    assert c["title"] == "Telegram: update persi su Offerte Tech"
+    assert "2" in c["body"]
+    assert c["level"] == "active"
+    assert store.last_msg_id(A.id) == 7  # recuperato: non si ricontano
+    # altri post persi nello stesso giorno: nessun secondo avviso
+    clock.now = NOW + timedelta(hours=2)
+    port.metti(post(8, text="perso"))
+    asyncio.run(svc.reconcile_once())
+    assert len(notify.calls) == 1
+    # il giorno dopo l'avviso torna
+    clock.now = NOW + timedelta(hours=25)
+    port.metti(post(9, text="perso"))
+    asyncio.run(svc.reconcile_once())
+    assert len(notify.calls) == 2
+
+
+def test_prima_riconciliazione_senza_last_msg_id_non_conta_persi(store, clock):
+    port, notify = FakePort(), FakeNotify()
+    port.metti(post(3, text="uno"), post(4, text="due"))
+    asyncio.run(servizio(port, store, notify, clock).reconcile_once())
+    assert notify.calls == []
+    assert store.last_msg_id(A.id) == 4
+
+
+def test_canale_che_fallisce_non_ferma_gli_altri(store, clock, capsys):
+    nuova(store)
+    port, notify = FakePort(), FakeNotify()
+    port.errori[A.id] = FloodWait(30)
+    port.metti(post(1, canale=B, asin="B0BBBBBBBB"))
+    asyncio.run(servizio(port, store, notify, clock).reconcile_once())
+    assert len(notify.calls) == 1
+    assert "Altro canale" in notify.calls[0]["body"]
+    assert "Offerte Tech" in capsys.readouterr().err
+
+
+def test_richiesta_canali_e_prova(store, clock):
+    port = FakePort([A, B, C])
+    port.metti(
+        post(1, text="RAM DDR4 8GB a 30 €", date=NOW - timedelta(hours=30)),  # vecchio, già avvisato
+        post(2, text="RAM DDR4 32GB a 120 €"),  # sopra il prezzo massimo
+        post(3, text="Mouse a 10 €"),
+        post(4, text="DDR4 16GB a 45 €", canale=B, asin="B0BBBBBBBB"))
+    notify = FakeNotify()
+    svc = servizio(port, store, notify, clock)
+
+    rid = store.add_richiesta("canali", {}, NOW)
+    assert asyncio.run(svc.serve_request_once()) is True
+    risposta, errore = store.get_risposta(rid)
+    assert errore is None
+    assert {c["id"] for c in risposta["canali"]} == {A.id, B.id, C.id}
+    assert {"id": B.id, "nome": "Altro canale", "username": "altro", "privato": False} in risposta["canali"]
+    assert sorted(risposta["seguiti"]) == sorted([A.id, B.id])
+
+    sid = nuova(store)
+    store.mark_notified(sid, "asin:B0ABCDEFGH", None, NOW)  # la deduplica non conta
+    scheda = {"nome": "prova", "richiedi": [["ddr4"]], "prezzo_max": 50, "canali": None,
+              "creata": (NOW + timedelta(days=1)).isoformat()}  # `creata` nel futuro: ignorata
+    notificati_prima = store.get_notified(sid, "asin:B0ABCDEFGH")
+    rid = store.add_richiesta("prova", {"scheda": scheda, "limit": 10}, NOW)
+    assert asyncio.run(svc.serve_request_once()) is True
+    risposta, errore = store.get_risposta(rid)
+    assert errore is None
+    assert risposta["letti"] == 4
+    assert sorted((m["canale"], m["msg_id"], m["prezzo"]) for m in risposta["match"]) == [
+        ("Altro canale", 4, "45"), ("Offerte Tech", 1, "30")]
+    assert all("DDR4" in m["testo"] for m in risposta["match"])
+    assert (A.id, 10) in port.letture
+    assert notify.calls == []
+    assert store.get_notified(sid, "asin:B0ABCDEFGH") == notificati_prima
+    assert store.get_notified(sid, "asin:B0BBBBBBBB") is None  # la prova non segna nulla
+    assert asyncio.run(svc.serve_request_once()) is False  # niente altro da fare
+
+
+def test_richiesta_errata_risponde_con_errore(store, clock):
+    svc = servizio(FakePort(), store, FakeNotify(), clock)
+    r1 = store.add_richiesta("boh", {}, NOW)
+    r2 = store.add_richiesta("prova", {"scheda": {"nome": "x"}, "limit": 5}, NOW)
+    r3 = store.add_richiesta("prova", {"scheda": {"nome": "x", "richiedi": [["a"]]}, "limit": "tanti"}, NOW)
+    for _ in range(3):
+        assert asyncio.run(svc.serve_request_once()) is True
+    for rid in (r1, r2, r3):
+        risposta, errore = store.get_risposta(rid)
+        assert risposta is None and errore
+    assert "boh" in store.get_risposta(r1)[1]
