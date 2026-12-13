@@ -27,7 +27,7 @@ class Post:
 def post_link(p: Post) -> str:
     """Link al post: canale pubblico con username, privato con l'id senza il prefisso -100."""
     if p.channel_username:
-        return f"https://t.me/{p.channel_username}/{p.msg_id}"
+        return f"https://t.me/{p.channel_username.lstrip('@')}/{p.msg_id}"
     interno = str(p.channel_id).removeprefix("-100").lstrip("-")
     return f"https://t.me/c/{interno}/{p.msg_id}"
 
@@ -38,10 +38,10 @@ def offer_url(p: Post) -> str:
 
 
 def _url_canonico(url: str) -> str:
-    """Host in minuscolo, senza parametri di tracciamento (utm_*, tag, ref, fbclid, gclid) né frammento."""
+    """Host in minuscolo, parametri ordinati, senza parametri di tracciamento (utm_*, tag, ref, fbclid, gclid) né frammento."""
     parti = urlsplit(url.strip())
-    query = [(k, v) for k, v in parse_qsl(parti.query, keep_blank_values=True)
-             if not k.lower().startswith("utm_") and k.lower() not in _PARAMETRI_TRACCIAMENTO]
+    query = sorted((k, v) for k, v in parse_qsl(parti.query, keep_blank_values=True)
+                   if not k.lower().startswith("utm_") and k.lower() not in _PARAMETRI_TRACCIAMENTO)
     return urlunsplit((parti.scheme.lower(), parti.netloc.lower(), parti.path, urlencode(query), ""))
 
 
@@ -53,5 +53,7 @@ def dedup_key(p: Post) -> str:
             return f"asin:{trovato.group(1).upper()}"
     if p.urls:
         return f"url:{_url_canonico(p.urls[0])}"
-    prima_riga = norm(p.text.split("\n", 1)[0])
+    # prima riga con almeno un carattere alfanumerico (salta righe vuote o di soli emoji);
+    # se non ce n'è, il testo normalizzato è vuoto e vale l'hash della stringa vuota
+    prima_riga = next((n for n in map(norm, p.text.splitlines()) if n), "")
     return "txt:" + hashlib.sha1(prima_riga.encode("utf-8")).hexdigest()

@@ -71,3 +71,39 @@ def test_offer_url_senza_url_ricade_su_post_link():
 def test_modifica_flag_default():
     assert mk().edited is False
     assert mk(edited=True).edited is True
+
+
+def test_prima_riga_solo_emoji_usa_la_riga_significativa():
+    a = mk(text="🔥🔥🔥\nSSD Samsung")
+    b = mk(text="🔥\nCuffie Sony")
+    assert dedup_key(a) != dedup_key(b)
+    assert dedup_key(a) == dedup_key(mk(text="SSD Samsung"))
+
+
+def test_testo_che_inizia_con_righe_vuote():
+    a = mk(text="\nSSD Samsung")
+    b = mk(text="\n\nCuffie")
+    assert dedup_key(a) != dedup_key(b)
+    assert dedup_key(a) == dedup_key(mk(text="SSD Samsung"))
+
+
+def test_stessa_offerta_con_riga_emoji_diversa():
+    a = mk(text="🔥🔥\nSSD Samsung 1TB\nprezzo 59")
+    b = mk(text="⚡\nSSD Samsung 1TB\nprezzo 60")
+    assert dedup_key(a) == dedup_key(b)
+
+
+def test_testo_senza_alfanumerici_non_solleva():
+    atteso = "txt:" + hashlib.sha1(b"").hexdigest()
+    assert dedup_key(mk(text="🔥🔥🔥\n---")) == atteso
+    assert dedup_key(mk(text="  \n \n")) == atteso
+
+
+def test_parametri_query_in_ordine_diverso():
+    a = mk(urls=["https://shop.example.com/p?b=1&a=2"])
+    b = mk(urls=["https://shop.example.com/p?a=2&b=1"])
+    assert dedup_key(a) == dedup_key(b)
+
+
+def test_post_link_toglie_la_chiocciola_dallo_username():
+    assert post_link(mk(username="@offerte_it")) == "https://t.me/offerte_it/42"
