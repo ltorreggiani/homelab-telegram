@@ -25,6 +25,7 @@ class Service:
         self.notify = notify
         self.cfg = cfg
         self.clock = clock
+        self.stampati_in_prova: set[tuple[int, str]] = set()  # (scheda, chiave) già scritti nel log della prova
 
     async def handle_post(self, p: Post) -> None:
         """Post nuovo o modificato: ignora i canali non seguiti, poi decide e avvisa."""
@@ -32,7 +33,7 @@ class Service:
             return
         now = self.clock()
         matches = evaluate(p, self.store, now, self.cfg)
-        deliver([(p, matches)] if matches else [], self.store, self.notify, now, self.cfg)
+        deliver([(p, matches)] if matches else [], self.store, self.notify, now, self.cfg, self.stampati_in_prova)
         if p.edited:
             self.store.touch_seen(p.channel_id, p.date)  # una modifica non fa avanzare l'id letto
         else:
@@ -75,7 +76,7 @@ class Service:
                     self.store.set_last_msg_id(canale.id, posts[-1].msg_id, posts[-1].date)
             except Exception as e:
                 self._errore_canale(canale, e)
-        deliver(batch, self.store, self.notify, now, self.cfg)
+        deliver(batch, self.store, self.notify, now, self.cfg, self.stampati_in_prova)
         if interrotto is not None:
             raise interrotto
 

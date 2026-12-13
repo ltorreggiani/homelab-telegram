@@ -136,16 +136,23 @@ def _unici(batch: list[tuple[Post, list[Match]]]) -> list[tuple[Post, list[Match
     return uniti
 
 
-def deliver(batch: list[tuple[Post, list[Match]]], store: Store, notify: Notify, now: datetime, cfg: Config) -> int:
+def deliver(batch: list[tuple[Post, list[Match]]], store: Store, notify: Notify, now: datetime, cfg: Config,
+            gia_stampati: set[tuple[int, str]] | None = None) -> int:
     """Manda gli avvisi del giro e segna «avvisato» solo ciò che Bark ha consegnato; torna gli avvisi consegnati.
 
     Un avviso per post con tutte le sue schede; oltre `cfg.riepilogo_oltre` post un solo riepilogo (senza link).
-    In `modalita_prova` scrive su stdout cosa avviserebbe: niente notify, niente segni.
+    In `modalita_prova` scrive su stdout cosa avviserebbe: niente notify, niente segni nel database. Con
+    `gia_stampati` (le coppie (scheda, chiave) già stampate, tenute in memoria dal servizio) ogni offerta si stampa
+    una volta sola, anche se il controllo attivo la rilegge a ogni giro.
     """
     batch = _unici(batch)
     if cfg.modalita_prova:
         for p, matches in batch:
             for m in matches:
+                if gia_stampati is not None:
+                    if (m.scheda.id, m.key) in gia_stampati:
+                        continue
+                    gia_stampati.add((m.scheda.id, m.key))
                 prezzo = "non letto" if m.prezzo is None else format(m.prezzo, "f")
                 print(f"PROVA {m.scheda.nome} {p.channel_name} {p.msg_id} {prezzo}", flush=True)
         return 0

@@ -1,6 +1,7 @@
 """Nucleo del servizio: filtro dei canali, riconciliazione, update persi, richieste di tgctl (con una porta finta)."""
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -290,3 +291,30 @@ def test_richiesta_errata_risponde_con_errore(store, clock):
         risposta, errore = store.get_risposta(rid)
         assert risposta is None and errore
     assert "boh" in store.get_risposta(r1)[1]
+
+
+# prova a vuoto: ogni offerta si stampa una volta sola
+
+def test_prova_a_vuoto_due_riconciliazioni_una_sola_riga(store, clock, capsys):
+    nuova(store)
+    port, notify = FakePort(), FakeNotify()
+    port.metti(post(1, date=NOW - timedelta(minutes=1)))
+    svc = servizio(port, store, notify, clock, cfg=replace(CFG, modalita_prova=True))
+    asyncio.run(svc.reconcile_once())
+    clock.now = NOW + timedelta(minutes=15)
+    asyncio.run(svc.reconcile_once())
+    righe = [r for r in capsys.readouterr().out.splitlines() if r.startswith("PROVA ")]
+    assert righe == ["PROVA RAM DDR4 Offerte Tech 1 40"]
+    assert notify.calls == [] and store.get_notified(1, "asin:B0ABCDEFGH") is None  # sempre nulla di scritto
+
+
+def test_prova_a_vuoto_post_live_poi_riletto_una_sola_riga(store, clock, capsys):
+    nuova(store)
+    port, notify = FakePort(), FakeNotify()
+    p = post(1, date=NOW - timedelta(seconds=30))
+    port.metti(p)
+    svc = servizio(port, store, notify, clock, cfg=replace(CFG, modalita_prova=True))
+    asyncio.run(svc.handle_post(p))
+    asyncio.run(svc.reconcile_once())
+    righe = [r for r in capsys.readouterr().out.splitlines() if r.startswith("PROVA ")]
+    assert righe == ["PROVA RAM DDR4 Offerte Tech 1 40"]

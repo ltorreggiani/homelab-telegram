@@ -228,6 +228,19 @@ def test_prova_a_vuoto_non_notifica_non_segna_e_stampa(store, capsys):
     assert out.splitlines() == ["PROVA RAM DDR4 Offerte Tech 42 39.90"]
 
 
+def test_prova_a_vuoto_con_gia_stampati_stampa_ogni_coppia_una_volta(store, capsys):
+    nuova(store)
+    cfg = replace(CFG, modalita_prova=True)
+    p = post(msg_id=42, text="RAM DDR4 a 39,90 €")
+    ms = evaluate(p, store, NOW, cfg)
+    stampati = set()
+    for _ in range(3):
+        assert deliver([(p, ms)], store, FakeNotify(), NOW, cfg, gia_stampati=stampati) == 0
+    assert capsys.readouterr().out.splitlines() == ["PROVA RAM DDR4 Offerte Tech 42 39.90"]
+    assert stampati == {(1, dedup_key(p))}
+    assert store.get_notified(1, dedup_key(p)) is None
+
+
 def test_would_match_ignora_creata_eta_e_dedup(store):
     s = nuova(store, prezzo_max=Decimal("50"), canali=(-1001,), creata=NOW + timedelta(days=1))
     vecchio = post(date=NOW - timedelta(days=30), text="RAM DDR4 a 60 € ora 45 €")
