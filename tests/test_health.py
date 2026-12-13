@@ -193,18 +193,21 @@ def test_silenzio_rispetta_cfg_silenzio(store, notify, clock):
 
 # flood
 
-def test_flood_sotto_soglia_tace(store, notify, clock):
+def test_flood_sotto_soglia_tace_ma_scrive_nel_log(store, notify, clock, capsys):
     health(store, notify, clock).flood(10)
     assert notify.calls == []
+    assert "FloodWait di 10 s" in capsys.readouterr().err
 
 
-def test_flood_alla_soglia_tace(store, notify, clock):
+def test_flood_alla_soglia_tace_ma_scrive_nel_log(store, notify, clock, capsys):
     health(store, notify, clock).flood(300)
     assert notify.calls == []
+    assert "FloodWait di 300 s" in capsys.readouterr().err
 
 
-def test_flood_sopra_soglia_avvisa_time_sensitive(store, notify, clock):
+def test_flood_sopra_soglia_avvisa_time_sensitive(store, notify, clock, capsys):
     health(store, notify, clock).flood(600)
+    assert "FloodWait di 600 s" in capsys.readouterr().err
     (c,) = notify.calls
     assert c["level"] == "timeSensitive" and c["group"] == "servizi"
     assert "600" in c["body"] or "10 minuti" in c["body"]

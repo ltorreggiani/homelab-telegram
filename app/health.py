@@ -77,7 +77,9 @@ class Health:
             self.store.set_meta(META_SILENZIO, now.isoformat())
 
     def flood(self, seconds: int) -> None:
-        """Avvisa (`timeSensitive`) solo se il FloodWait supera `cfg.flood_alert_s`: Telegram sta guardando l'account."""
+        """Scrive sempre il FloodWait su stderr (`docker logs`); avvisa (`timeSensitive`) solo se supera
+        `cfg.flood_alert_s`: Telegram sta guardando l'account."""
+        print(f"telegram: FloodWait di {seconds} s", file=sys.stderr, flush=True)
         if seconds <= self.cfg.flood_alert_s:
             return
         self._avvisa("Telegram: FloodWait", f"Telegram chiede di aspettare {seconds} s ({seconds // 60} minuti).",
