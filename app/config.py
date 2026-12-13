@@ -3,6 +3,7 @@
 `CHANGEME` (il segnaposto che Ansible scrive finché il segreto non c'è) o un valore vuoto contano come assenti.
 """
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
@@ -10,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 _VERO = {"1", "true", "yes", "si", "sì", "on"}
+RECONCILE_MIN_MINUTI = 5  # controllo attivo non più spesso di così
 LIMITE_PROVA = 500  # `tgctl prova --limit`: post letti al massimo per canale (GetHistory sull'account principale)
 
 
@@ -27,6 +29,17 @@ def _num(env: Mapping[str, str], key: str, default, conv):
         return conv(value.replace(",", "."))
     except (ValueError, InvalidOperation):
         raise ValueError(f"{key}: «{value}» non è un numero valido") from None
+
+
+def _entro(key: str, value, minimo, massimo=None, *, minimo_incluso: bool = False, unita: str = ""):
+    """Controlla che il valore sia finito e nei limiti; altrimenti `ValueError` con il nome della variabile."""
+    finito = value.is_finite() if isinstance(value, Decimal) else math.isfinite(value)
+    sotto = not finito or (value < minimo if minimo_incluso else value <= minimo)
+    if sotto or (massimo is not None and value >= massimo):
+        limiti = (f"tra {minimo} e {massimo} esclusi" if massimo is not None
+                  else f"almeno {minimo}{unita}" if minimo_incluso else f"maggiore di {minimo}{unita}")
+        raise ValueError(f"{key}: «{value}» fuori dai limiti (deve essere {limiti})")
+    return value
 
 
 @dataclass(frozen=True)
@@ -48,14 +61,26 @@ class Config:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Config":
+        """Legge l'ambiente; `ValueError` (con il nome della variabile) se un valore non è valido o fuori dai limiti.
+
+        `TG_RIBASSO_MIN` è una frazione (0.10 = 10%, non 10); `TG_RECONCILE_MIN` almeno 5 minuti, perché ogni
+        controllo attivo legge la cronologia dei canali con l'account principale.
+        """
         base = cls()
         data_dir = _opt(env, "TG_DATA")
+        max_age = _entro("TG_MAX_AGE_HOURS",
+                         _num(env, "TG_MAX_AGE_HOURS", base.max_age.total_seconds() / 3600, float), 0, unita=" ore")
+        ribasso = _entro("TG_RIBASSO_MIN", _num(env, "TG_RIBASSO_MIN", base.ribasso_min, Decimal), 0, 1)
+        reconcile = _entro("TG_RECONCILE_MIN",
+                           _num(env, "TG_RECONCILE_MIN", base.reconcile_every.total_seconds() / 60, float),
+                           RECONCILE_MIN_MINUTI, minimo_incluso=True, unita=" minuti")
+        silenzio = _entro("TG_SILENZIO_ORE",
+                          _num(env, "TG_SILENZIO_ORE", base.silenzio.total_seconds() / 3600, float), 0, unita=" ore")
         return cls(
-            max_age=timedelta(hours=_num(env, "TG_MAX_AGE_HOURS", base.max_age.total_seconds() / 3600, float)),
-            ribasso_min=_num(env, "TG_RIBASSO_MIN", base.ribasso_min, Decimal),
-            reconcile_every=timedelta(
-                minutes=_num(env, "TG_RECONCILE_MIN", base.reconcile_every.total_seconds() / 60, float)),
-            silenzio=timedelta(hours=_num(env, "TG_SILENZIO_ORE", base.silenzio.total_seconds() / 3600, float)),
+            max_age=timedelta(hours=max_age),
+            ribasso_min=ribasso,
+            reconcile_every=timedelta(minutes=reconcile),
+            silenzio=timedelta(hours=silenzio),
             modalita_prova=(_opt(env, "MODALITA_PROVA") or "").lower() in _VERO,
             gatus_url=_opt(env, "GATUS_URL"),
             gatus_token=_opt(env, "GATUS_PUSH_TOKEN"),

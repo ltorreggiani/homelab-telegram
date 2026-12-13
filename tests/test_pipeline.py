@@ -273,3 +273,23 @@ def test_config_from_env():
     assert c.modalita_prova is False
     with pytest.raises(ValueError, match="TG_MAX_AGE_HOURS"):
         Config.from_env({"TG_MAX_AGE_HOURS": "boh"})
+
+
+@pytest.mark.parametrize("chiave, valore", [
+    ("TG_RIBASSO_MIN", "10"), ("TG_RIBASSO_MIN", "1"), ("TG_RIBASSO_MIN", "0"), ("TG_RIBASSO_MIN", "-0.1"),
+    ("TG_RIBASSO_MIN", "NaN"),
+    ("TG_MAX_AGE_HOURS", "0"), ("TG_MAX_AGE_HOURS", "-1"), ("TG_MAX_AGE_HOURS", "inf"), ("TG_MAX_AGE_HOURS", "nan"),
+    ("TG_RECONCILE_MIN", "0"), ("TG_RECONCILE_MIN", "-15"), ("TG_RECONCILE_MIN", "4.9"),
+    ("TG_RECONCILE_MIN", "inf"),
+    ("TG_SILENZIO_ORE", "0"), ("TG_SILENZIO_ORE", "-2"), ("TG_SILENZIO_ORE", "inf"),
+])
+def test_config_from_env_fuori_dai_limiti(chiave, valore):
+    with pytest.raises(ValueError, match=chiave):
+        Config.from_env({chiave: valore})
+
+
+def test_config_from_env_ai_limiti_ammessi():
+    c = Config.from_env({"TG_RIBASSO_MIN": "0,05", "TG_MAX_AGE_HOURS": "0.5", "TG_RECONCILE_MIN": "5",
+                         "TG_SILENZIO_ORE": "1"})
+    assert c.ribasso_min == Decimal("0.05") and c.max_age == timedelta(minutes=30)
+    assert c.reconcile_every == timedelta(minutes=5) and c.silenzio == timedelta(hours=1)
