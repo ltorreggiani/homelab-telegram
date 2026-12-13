@@ -264,6 +264,37 @@ def test_arresto_cancella_tutti_i_cicli(store):
         assert asyncio.all_tasks() == prima  # nessun task orfano (svuotamento dei recuperati compreso)
 
     asyncio.run(corsa())
+    assert porta.disconnessioni == 1 and not porta.is_connected()  # arresto pulito: la connessione si chiude
+
+
+def test_ciclo_guasto_chiude_la_connessione(store):
+    porta = Porta(errore_ascolto=RuntimeError("rotto"))
+    with pytest.raises(ExceptionGroup):
+        avvia(CRED, porta, store, FakeNotify(), Attese(), lambda h: False)
+    assert porta.disconnessioni == 1
+
+
+def test_disconnessione_fallita_all_arresto_non_nasconde_l_arresto(store, capsys):
+    class Testarda(Porta):
+        async def disconnect(self):
+            await super().disconnect()
+            raise OSError("socket già chiuso")
+
+    porta = Testarda()
+    avvia(CRED, porta, store, FakeNotify(), Attese(), lambda h: porta.ascolti >= 1)  # cancellata: CancelledError
+    assert porta.disconnessioni == 1 and "socket già chiuso" in capsys.readouterr().err
+
+
+def test_serve_interrotto_da_sigint_esce_pulito(tmp_path, monkeypatch, capsys):
+    async def interrotta(*a, **kw):
+        raise KeyboardInterrupt  # come asyncio.run dopo SIGINT (docker stop con stop_signal: SIGINT)
+
+    monkeypatch.setattr(main, "serve", interrotta)
+    monkeypatch.setattr(main, "build_port", lambda cfg: Porta())
+    monkeypatch.setattr(main, "build_notify", lambda: FakeNotify())
+    assert main._serve(Config(data_dir=tmp_path)) == 0
+    err = capsys.readouterr().err
+    assert "arresto" in err and "Traceback" not in err
 
 
 def test_main_sessione_occupata_esce_con_3(tmp_path, monkeypatch, capsys):

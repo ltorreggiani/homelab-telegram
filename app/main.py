@@ -111,17 +111,26 @@ async def serve(cfg: Config, port: TgPort, store: Store, notify: Notify, clock=_
                 tg.create_task(_protetto(nome, ciclo, health, sleep))
     except* SessionInvalid as gruppo:
         revocata = gruppo.exceptions[0]  # gli altri cicli sono già stati cancellati: nessun'altra richiesta
+    finally:
+        if revocata is None:  # arresto (SIGINT da docker stop) o guasto: la connessione si chiude pulita
+            service.svuota_recuperati()  # recuperati arrivati prima che il loro ciclo partisse
+            await _disconnetti(port)
     if revocata is not None:
         await _sessione_non_valida(health, port, revocata)
+
+
+async def _disconnetti(port: TgPort) -> None:
+    """Chiude la connessione; un errore si scrive su stderr e non nasconde quello che ha portato qui."""
+    try:
+        await port.disconnect()
+    except Exception as errore:
+        print(f"telegram: disconnessione fallita: {type(errore).__name__}: {errore}", file=sys.stderr)
 
 
 async def _sessione_non_valida(health: Health, port: TgPort, e: BaseException) -> None:
     """Avviso critical e attesa per sempre, ma prima si chiude la connessione: fermi non si resta collegati."""
     print(f"telegram: sessione non valida ({e}): rifare login; servizio in attesa", file=sys.stderr)
-    try:
-        await port.disconnect()
-    except Exception as errore:
-        print(f"telegram: disconnessione fallita: {type(errore).__name__}: {errore}", file=sys.stderr)
+    await _disconnetti(port)
     health.session_invalid()
     await health.park()
 
@@ -172,6 +181,9 @@ def _serve(cfg: Config) -> int:
     store = Store(cfg.data_dir / "telegram.db")
     try:
         asyncio.run(serve(cfg, build_port(cfg), store, build_notify()))
+    except KeyboardInterrupt:  # SIGINT (docker stop, stop_signal in compose.yml): cicli cancellati, client chiuso
+        print("telegram: arresto richiesto, servizio fermato", file=sys.stderr)
+        return 0
     except Exception as e:
         print(f"telegram: servizio fermato: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
