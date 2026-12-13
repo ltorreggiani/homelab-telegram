@@ -7,7 +7,7 @@ import pytest
 
 from config import Config
 from health import Health
-from ports import FloodWait
+from ports import FloodWait, SessionInvalid
 from post import Post
 from scheda import Scheda
 from service import Service
@@ -202,12 +202,43 @@ def test_prima_riconciliazione_senza_last_msg_id_non_conta_persi(store, clock):
 def test_canale_che_fallisce_non_ferma_gli_altri(store, clock, capsys):
     nuova(store)
     port, notify = FakePort(), FakeNotify()
-    port.errori[A.id] = FloodWait(30)
+    port.errori[A.id] = ValueError("canale lasciato")
     port.metti(post(1, canale=B, asin="B0BBBBBBBB"))
     asyncio.run(servizio(port, store, notify, clock).reconcile_once())
     assert len(notify.calls) == 1
     assert "Altro canale" in notify.calls[0]["body"]
     assert "Offerte Tech" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("errore", [FloodWait(30), SessionInvalid("revocata")])
+def test_floodwait_o_sessione_ferma_le_letture_ma_avvisa_il_gia_letto(store, clock, errore):
+    store.set_canali([A, B, C])
+    ordine = [c.id for c in store.list_canali()]
+    primo, secondo, terzo = ordine
+    nuova(store)
+    port, notify = FakePort(), FakeNotify()
+    port.metti(post(1, canale=next(c for c in (A, B, C) if c.id == primo), asin="B0AAAAAAAA"))
+    port.errori[secondo] = errore
+    with pytest.raises(type(errore)):
+        asyncio.run(servizio(port, store, notify, clock).reconcile_once())
+    assert len(notify.calls) == 1  # i post del primo canale sono avvisati comunque
+    assert [c for c, _ in port.letture] == [primo, secondo]  # il terzo non viene letto
+
+
+@pytest.mark.parametrize("errore", [FloodWait(30), SessionInvalid("revocata")])
+def test_richiesta_con_floodwait_o_sessione_risponde_e_rilancia(store, clock, errore):
+    port = FakePort()
+
+    async def dialogs():
+        raise errore
+
+    port.dialogs = dialogs
+    svc = servizio(port, store, FakeNotify(), clock)
+    rid = store.add_richiesta("canali", {}, NOW)
+    with pytest.raises(type(errore)):
+        asyncio.run(svc.serve_request_once())
+    risposta, messaggio = store.get_risposta(rid)
+    assert risposta is None and type(errore).__name__ in messaggio  # tgctl non resta appeso
 
 
 def test_richiesta_canali_e_prova(store, clock):

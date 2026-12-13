@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from config import Config
 from pipeline import GRUPPO, LIVELLO, Notify, deliver, evaluate, would_match
-from ports import TgPort
+from ports import FloodWait, SessionInvalid, TgPort
 from post import Post
 from scheda import scheda_from_json
 from store import Canale, Store
@@ -43,12 +43,19 @@ class Service:
 
         Prima tutte le letture (le attese), poi un unico blocco senza `await`: nessun update live si inserisce
         tra `evaluate` e `deliver`, quindi la stessa offerta non viene avvisata due volte.
-        Un canale che fallisce (FloodWait compreso) viene saltato e registrato su stderr.
+        Un canale che fallisce viene saltato e registrato su stderr. Un FloodWait o una sessione non valida invece
+        fermano le letture (altre richieste durante un FloodWait peggiorano i limiti dell'account): i post già letti
+        passano comunque dalla pipeline, poi l'eccezione si rilancia a chi gestisce l'attesa o la sessione.
         """
         letti = []
+        interrotto: Exception | None = None
         for canale in self.store.list_canali():
             try:
                 letti.append((canale, await self.port.recent(canale.id, self.cfg.reconcile_limit)))
+            except (FloodWait, SessionInvalid) as e:
+                self._errore_canale(canale, e)
+                interrotto = e
+                break
             except Exception as e:
                 self._errore_canale(canale, e)
         now = self.clock()
@@ -69,6 +76,8 @@ class Service:
             except Exception as e:
                 self._errore_canale(canale, e)
         deliver(batch, self.store, self.notify, now, self.cfg)
+        if interrotto is not None:
+            raise interrotto
 
     @staticmethod
     def _errore_canale(canale: Canale, e: Exception) -> None:
@@ -96,7 +105,10 @@ class Service:
             self.store.set_meta(chiave, now.isoformat())
 
     async def serve_request_once(self) -> bool:
-        """Esegue la prima richiesta di tgctl in coda; vero se ha servito qualcosa."""
+        """Esegue la prima richiesta di tgctl in coda; vero se ha servito qualcosa.
+
+        FloodWait e sessione non valida: risposta d'errore scritta, poi l'eccezione si rilancia.
+        """
         richiesta = self.store.next_richiesta()
         if richiesta is None:
             return False
@@ -109,7 +121,9 @@ class Service:
             else:
                 raise ValueError(f"richiesta sconosciuta: {tipo}")
         except Exception as e:
-            self.store.rispondi(id, errore=f"{type(e).__name__}: {e}")
+            self.store.rispondi(id, errore=f"{type(e).__name__}: {e}")  # prima la risposta: tgctl non resta appeso
+            if isinstance(e, (FloodWait, SessionInvalid)):
+                raise
         else:
             self.store.rispondi(id, risposta)
         return True
