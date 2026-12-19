@@ -7,8 +7,8 @@ permissions:
   contents: read
 jobs:
   verifica:
-    uses: casa/homelab-ci/.forgejo/workflows/verifica.yml@c5f3d48b2f3d4372dcb40465682db633c6e76c75
+    uses: casa/homelab-ci/.forgejo/workflows/verifica.yml@257690ce61e0fa3078eb05f8c0ef532dde03e213
     with:
-      homelab-ci-sha: c5f3d48b2f3d4372dcb40465682db633c6e76c75
+      homelab-ci-sha: 257690ce61e0fa3078eb05f8c0ef532dde03e213
       tipo: python
       dockerfile: Dockerfile
