@@ -1,0 +1,18 @@
+name: rilascio
+on:
+  push:
+    branches: [main]
+    paths: [VERSIONE]
+permissions:
+  contents: read
+jobs:
+  rilascio:
+    uses: casa/homelab-ci/.forgejo/workflows/rilascio.yml@c5f3d48b2f3d4372dcb40465682db633c6e76c75
+    with:
+      homelab-ci-sha: c5f3d48b2f3d4372dcb40465682db633c6e76c75
+      immagine: homelab-telegram
+      stack: telegram
+      chiave: telegram
+    secrets:
+      RILASCI_PACCHETTI_TOKEN: ${{ secrets.RILASCI_PACCHETTI_TOKEN }}
+      RILASCI_PR_TOKEN: ${{ secrets.RILASCI_PR_TOKEN }}

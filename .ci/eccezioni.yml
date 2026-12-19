@@ -1,0 +1,8 @@
+# Eccezioni alle scansioni (schema e regole in homelab-ci/docs/eccezioni.md).
+# In caso di falso positivo, aggiungere una voce con tutti i campi:
+#   - strumento: gitleaks | grype | osv-scanner | zizmor | opengrep | compose
+#     id: "..."
+#     dove: "..."
+#     motivo: "spiegazione non vuota"
+#     scade: "AAAA-MM-GG"
+eccezioni: []

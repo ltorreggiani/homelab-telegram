@@ -1,9 +1,7 @@
-# Servizio telegram (offerte dai canali). Contesto di build preparato da Ansible in /srv/stacks/telegram/build:
-# Dockerfile, app/ (stacks/telegram/app/*.py) e notify.py (automations/jobs/notify.py, copiato, non duplicato nel repo).
+# Servizio telegram (offerte dai canali): app/ sono i moduli del servizio, notify.py gli avvisi Bark.
 # L'immagine non contiene test, sessioni né segreti: la sessione sta nel volume /data, i segreti arrivano dal .env.
-# Immagine base con tag + digest da images.telegram_base in vars.yml (passata da compose come build arg).
-ARG BASE_IMAGE
-FROM ${BASE_IMAGE}
+# Base fissata per digest (python 3.13 slim, Debian trixie).
+FROM python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
 
 # Telethon pinnato: tra versioni minori cambia i nomi dei tipi
 RUN pip install --no-cache-dir telethon==1.46.0
