@@ -144,7 +144,7 @@ def test_silenzio_a_25_ore_avvisa(store, notify, clock):
     segui(store, 25)
     health(store, notify, clock).check_silence()
     (c,) = notify.calls
-    assert c["level"] == "active" and c["group"] == "servizi"
+    assert c["level"] == "active" and c["source"] == "telegram-salute" and "group" not in c
     assert "24 ore" in c["title"] + c["body"]
 
 
@@ -209,7 +209,7 @@ def test_flood_sopra_soglia_avvisa_time_sensitive(store, notify, clock, capsys):
     health(store, notify, clock).flood(600)
     assert "FloodWait di 600 s" in capsys.readouterr().err
     (c,) = notify.calls
-    assert c["level"] == "timeSensitive" and c["group"] == "servizi"
+    assert c["level"] == "timeSensitive" and c["source"] == "telegram-salute" and "group" not in c
     assert "600" in c["body"] or "10 minuti" in c["body"]
 
 
@@ -218,7 +218,7 @@ def test_flood_sopra_soglia_avvisa_time_sensitive(store, notify, clock, capsys):
 def test_session_invalid_avvisa_critical_e_imposta_meta(store, notify, clock):
     health(store, notify, clock).session_invalid()
     (c,) = notify.calls
-    assert c["level"] == "critical" and c["group"] == "servizi"
+    assert c["level"] == "critical" and c["source"] == "telegram-salute" and "group" not in c
     assert "login" in c["title"] + c["body"]
     assert store.get_meta("sessione") == "revocata"
 
@@ -234,7 +234,7 @@ def test_session_invalid_imposta_meta_anche_se_notify_solleva(store, clock):
 def test_credentials_missing_avvisa_time_sensitive(store, notify, clock):
     health(store, notify, clock).credentials_missing()
     (c,) = notify.calls
-    assert c["level"] == "timeSensitive" and c["group"] == "servizi"
+    assert c["level"] == "timeSensitive" and c["source"] == "telegram-salute" and "group" not in c
     assert "api_id" in c["title"] + c["body"]
 
 

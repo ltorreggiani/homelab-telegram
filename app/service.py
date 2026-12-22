@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 
 from config import LIMITE_PROVA, Config
-from pipeline import GRUPPO, LIVELLO, Notify, deliver, evaluate, would_match
+from pipeline import Notify, deliver, evaluate, would_match
 from ports import FloodWait, SessionInvalid, TgPort
 from post import Post
 from scheda import scheda_from_json
@@ -160,7 +160,7 @@ class Service:
             return
         corpo = f"{len(persi)} post non arrivati in tempo reale, recuperati dal controllo attivo."
         try:
-            consegnato = self.notify(f"Telegram: update persi su {canale.nome}", corpo, level=LIVELLO, group=GRUPPO)
+            consegnato = self.notify(f"Telegram: update persi su {canale.nome}", corpo, source="telegram-salute")
         except Exception as e:
             print(f"notify ha sollevato {type(e).__name__}: {e}", file=sys.stderr)
             return

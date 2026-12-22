@@ -1,5 +1,7 @@
 """Pipeline di decisione: età, schede, deduplica, consegna (con un `notify` finto)."""
 
+import json
+import sys
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -12,6 +14,12 @@ from pipeline import Match, deliver, evaluate, would_match
 from post import Post, dedup_key, offer_url, post_link
 from scheda import Scheda
 from store import Store
+
+RADICE = Path(__file__).resolve().parent.parent
+if str(RADICE) not in sys.path:
+    sys.path.insert(0, str(RADICE))
+
+import notify
 
 NOW = datetime(2026, 12, 13, 12, 0, tzinfo=timezone.utc)
 CFG = Config()
@@ -27,6 +35,16 @@ class FakeNotify:
     def __call__(self, title, body, **kw):
         self.calls.append({"title": title, "body": body, **kw})
         return self.result
+
+
+class PostFinto:
+    """Registra i payload che `notify` manderebbe a Bark, senza rete."""
+
+    def __init__(self):
+        self.chiamate = []
+
+    def __call__(self, url, payload, timeout):
+        self.chiamate.append(payload)
 
 
 @pytest.fixture
@@ -146,7 +164,8 @@ def test_una_notifica_per_piu_schede(store):
     assert len(n.calls) == 1
     c = n.calls[0]
     assert c["title"] == "RAM DDR4, Kit 16GB · 40 €"
-    assert c["group"] == "offerte" and c["level"] == "active"
+    assert c["source"] == "offerte"
+    assert "group" not in c and "level" not in c
     assert c["url"] == offer_url(p)
     assert "Offerte Tech" in c["body"] and "RAM DDR4 16GB a 40 €" in c["body"]
     assert store.get_notified(1, dedup_key(p)) and store.get_notified(2, dedup_key(p))
@@ -170,7 +189,8 @@ def test_riepilogo_oltre_5(store, tmp_path):
     c = n.calls[0]
     assert "url" not in c or c["url"] is None
     assert c["title"] == "6 offerte nuove"
-    assert c["group"] == "offerte" and c["level"] == "active"
+    assert c["source"] == "offerte"
+    assert "group" not in c and "level" not in c
     assert all(store.get_notified(1, dedup_key(p)) is not None for p in posts)
 
     # con esattamente 5 post nessun riepilogo: un avviso a testa
@@ -201,6 +221,27 @@ def test_corpo_multibyte_sotto_4096_byte(store):
     assert deliver(batch, store, n2, NOW, CFG) == 1
     c = n2.calls[0]
     assert len((c["title"] + c["body"]).encode()) < 4096
+
+
+def test_pipeline_payload_completo(store):
+    """Il payload reale (titolo/corpo della pipeline, stile del catalogo e URL lungo) resta entro 4096 byte."""
+    nuova(store)
+    url_lungo = "https://www.amazon.it/dp/B0ABCDEFGH?tag=" + "x" * 180
+    p = post(text="RAM DDR4 " + "a" * 5000 + " a 40 €", urls=(url_lungo,))
+    cfg = replace(CFG, body_chars=5000)  # corpo lungo fino a _LIMITE_BYTE
+    inviati, post_finto = [], PostFinto()
+    env = {"BARK_KEY": "chiave-di-prova", "NOTIFY_ICONS_BASE": "https://esempio.invalid/icone"}
+
+    def consegna(titolo, corpo, **extra):
+        inviati.append((titolo, corpo, extra))
+        return notify.notify(titolo, corpo, env=env, post=post_finto, sleep=lambda _: None, **extra)
+
+    assert giro(p, store, consegna, cfg) == 1
+    (titolo, corpo, extra), = inviati
+    (payload,) = post_finto.chiamate
+    assert extra == {"source": "offerte", "url": url_lungo}
+    assert payload["title"] == titolo and payload["body"] == corpo and payload["url"] == url_lungo
+    assert len(json.dumps(payload).encode("utf-8")) <= notify.LIMITE_PAYLOAD
 
 
 def test_post_senza_testo_ne_url_non_solleva(store):

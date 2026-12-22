@@ -15,7 +15,6 @@ from config import Config
 from pipeline import Notify
 from store import Store
 
-GRUPPO = "servizi"
 CHIAVE_GATUS = "servizi_telegram"  # endpoint esterno `telegram` del gruppo `servizi` in gatus.yaml.j2
 TIMEOUT_GATUS = 5.0
 PAUSA_SILENZIO = timedelta(hours=24)  # al massimo un avviso di silenzio ogni tanto
@@ -55,7 +54,7 @@ class Health:
 
     def _avvisa(self, titolo: str, corpo: str, level: str) -> bool:
         try:
-            return bool(self.notify(titolo, corpo, level=level, group=GRUPPO))
+            return bool(self.notify(titolo, corpo, source="telegram-salute", level=level))
         except Exception as e:  # notify non dovrebbe sollevare; se lo fa, l'avviso conta come non consegnato
             print(f"notify ha sollevato {type(e).__name__}: {e}", file=sys.stderr)
             return False

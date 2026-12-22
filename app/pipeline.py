@@ -16,12 +16,10 @@ from prezzo import extract_prices, price_ok
 from scheda import Scheda, text_matches
 from store import Notified, Store
 
-# Firma di notify.notify: (title, body, *, level="active", group=None, url=None) -> bool
+# Firma di notify.notify: (title, body, *, source=None, level=None, group=None, url=None) -> bool
 Notify = Callable[..., bool]
 
-GRUPPO = "offerte"
-LIVELLO = "active"
-_LIMITE_BYTE = 4000  # APNs rifiuta oltre 4096 byte: titolo + corpo restano sotto, con un po' di margine
+_LIMITE_BYTE = 3600  # APNs rifiuta oltre 4096 byte: titolo + corpo restano sotto, con margine per stile e URL
 _NON_LETTO = "prezzo non letto"
 
 
@@ -118,7 +116,7 @@ def _riepilogo(batch: list[tuple[Post, list[Match]]], cfg: Config) -> tuple[str,
 
 def _invia(notify: Notify, titolo: str, corpo: str, **extra) -> bool:
     try:
-        return bool(notify(titolo, corpo, level=LIVELLO, group=GRUPPO, **extra))
+        return bool(notify(titolo, corpo, source="offerte", **extra))
     except Exception as e:  # notify non dovrebbe sollevare; se lo fa, l'avviso conta come non consegnato
         print(f"notify ha sollevato {type(e).__name__}: {e}", file=sys.stderr)
         return False
