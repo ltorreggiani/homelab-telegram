@@ -8,6 +8,7 @@ RUN pip install --no-cache-dir telethon==1.46.0
 
 COPY app/ /app/
 COPY notify.py /app/
+COPY notify_bark.json /app/
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1
 
