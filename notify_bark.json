@@ -1,0 +1,293 @@
+{
+  "notify_bark": {
+    "version": 1,
+    "sounds": [
+      "alarm",
+      "bell",
+      "bloom",
+      "chime",
+      "glass",
+      "newmail",
+      "tiptoes",
+      "update"
+    ],
+    "levels": [
+      "passive",
+      "active",
+      "timeSensitive",
+      "critical"
+    ],
+    "touches": {
+      "nessuno": {
+        "env": null,
+        "dynamic": false
+      },
+      "annuncio": {
+        "env": null,
+        "dynamic": true
+      },
+      "post": {
+        "env": null,
+        "dynamic": true
+      },
+      "external": {
+        "env": null,
+        "dynamic": true
+      },
+      "beszel": {
+        "env": "BESZEL_PUBLIC_URL",
+        "dynamic": false
+      },
+      "pico": {
+        "env": "PICO_PUBLIC_URL",
+        "dynamic": false
+      },
+      "splitpro": {
+        "env": "SPLITPRO_PUBLIC_URL",
+        "dynamic": false
+      },
+      "forgejo": {
+        "env": "FORGEJO_URL",
+        "dynamic": false
+      },
+      "jellyfin": {
+        "env": "JELLYFIN_PUBLIC_URL",
+        "dynamic": false
+      },
+      "wealthfolio": {
+        "env": "WEALTHFOLIO_PUBLIC_URL",
+        "dynamic": false
+      },
+      "deploy": {
+        "env": "DEPLOY_PUBLIC_URL",
+        "dynamic": false
+      },
+      "orizzonte": {
+        "env": "ORIZZONTE_PUBLIC_URL",
+        "dynamic": false
+      }
+    },
+    "groups": {
+      "deploy": {
+        "icon": "deploy.png",
+        "sound": "glass",
+        "level": "active",
+        "subtitle": "Deploy",
+        "description": "Approvazioni, esiti e problemi del servizio di deploy"
+      },
+      "servizi": {
+        "icon": "servizi.png",
+        "sound": "chime",
+        "level": "timeSensitive",
+        "subtitle": "Servizi",
+        "description": "Endpoint Gatus e salute dei servizi"
+      },
+      "risorse": {
+        "icon": "risorse.png",
+        "sound": "alarm",
+        "level": "active",
+        "subtitle": "Risorse",
+        "description": "CPU, memoria, disco, temperatura e container (Beszel)"
+      },
+      "batteria": {
+        "icon": "batteria.png",
+        "sound": "alarm",
+        "level": "active",
+        "subtitle": "Batteria",
+        "description": "Alimentatore, soglie e spegnimento della batteria"
+      },
+      "job": {
+        "icon": "job.png",
+        "sound": "bell",
+        "level": "timeSensitive",
+        "subtitle": "Job",
+        "description": "Fallimenti dei job pianificati"
+      },
+      "sicurezza": {
+        "icon": "sicurezza.png",
+        "sound": "alarm",
+        "level": "timeSensitive",
+        "subtitle": "Sicurezza",
+        "description": "Falle CVE/GHSA e assessment settimanale"
+      },
+      "spese": {
+        "icon": "spese.png",
+        "sound": "bell",
+        "level": "active",
+        "subtitle": "Spese",
+        "description": "Import spese Firefly, SplitPro e consensi bancari"
+      },
+      "media": {
+        "icon": "media.png",
+        "sound": "bloom",
+        "level": "active",
+        "subtitle": "Media",
+        "description": "Titoli pronti su Jellyfin e versioni migliori"
+      },
+      "patrimonio": {
+        "icon": "patrimonio.png",
+        "sound": "bell",
+        "level": "active",
+        "subtitle": "Patrimonio",
+        "description": "Promemoria PAC e import Wealthfolio"
+      },
+      "prezzi": {
+        "icon": "prezzi.png",
+        "sound": "tiptoes",
+        "level": "active",
+        "subtitle": "Prezzi",
+        "description": "Annunci nuovi, errori dei siti e rientri"
+      },
+      "offerte": {
+        "icon": "offerte.png",
+        "sound": "newmail",
+        "level": "active",
+        "subtitle": "Telegram",
+        "description": "Offerte dai canali Telegram"
+      },
+      "git": {
+        "icon": "git.png",
+        "sound": "update",
+        "level": "active",
+        "subtitle": "Git",
+        "description": "Allineamento delle copie Git Forgejo/GitHub"
+      }
+    },
+    "sources": {
+      "gatus": {
+        "channel": "gatus",
+        "group": "servizi",
+        "subtitle": "Gatus · [ENDPOINT_GROUP]",
+        "touch": "orizzonte"
+      },
+      "beszel": {
+        "channel": "beszel",
+        "group": "risorse",
+        "subtitle": null,
+        "title": "Risorse",
+        "touch": "orizzonte"
+      },
+      "deploy": {
+        "channel": "deploy",
+        "group": "deploy",
+        "touch": "deploy"
+      },
+      "battery-watch": {
+        "channel": "notify",
+        "group": "batteria",
+        "touch": "beszel"
+      },
+      "job-failure": {
+        "channel": "notify",
+        "group": "job",
+        "touch": "nessuno"
+      },
+      "security-watch": {
+        "channel": "notify",
+        "group": "sicurezza",
+        "touch": "external"
+      },
+      "security-watch-primo": {
+        "channel": "notify",
+        "group": "sicurezza",
+        "level": "active",
+        "sound": "bell",
+        "touch": "nessuno"
+      },
+      "security-scan": {
+        "channel": "notify",
+        "group": "sicurezza",
+        "level": "active",
+        "sound": "bell",
+        "touch": "nessuno"
+      },
+      "telegram-salute": {
+        "channel": "notify",
+        "group": "servizi",
+        "level": "active",
+        "subtitle": "Telegram",
+        "touch": "orizzonte"
+      },
+      "firefly-import-consenso": {
+        "channel": "notify",
+        "group": "spese",
+        "level": "timeSensitive",
+        "subtitle": "Spese · Firefly",
+        "touch": "pico"
+      },
+      "firefly-import-problemi": {
+        "channel": "notify",
+        "group": "spese",
+        "level": "active",
+        "subtitle": "Spese · Firefly",
+        "touch": "pico"
+      },
+      "firefly-import-errore": {
+        "channel": "notify",
+        "group": "spese",
+        "level": "active",
+        "subtitle": "Spese · Firefly",
+        "touch": "pico"
+      },
+      "splitpro-firefly": {
+        "channel": "notify",
+        "group": "spese",
+        "subtitle": "Spese · SplitPro",
+        "touch": "splitpro"
+      },
+      "media-pronti": {
+        "channel": "notify",
+        "group": "media",
+        "touch": "jellyfin"
+      },
+      "media-migliori": {
+        "channel": "notify",
+        "group": "media",
+        "touch": "nessuno"
+      },
+      "pac-promemoria": {
+        "channel": "notify",
+        "group": "patrimonio",
+        "touch": "wealthfolio"
+      },
+      "prezzi": {
+        "channel": "notify",
+        "group": "prezzi",
+        "touch": "annuncio"
+      },
+      "prezzi-recupero": {
+        "channel": "notify",
+        "group": "prezzi",
+        "touch": "nessuno"
+      },
+      "offerte": {
+        "channel": "notify",
+        "group": "offerte",
+        "touch": "post"
+      },
+      "copie-git": {
+        "channel": "notify",
+        "group": "git",
+        "touch": "forgejo"
+      }
+    },
+    "deploy_categories": {
+      "azione": {
+        "level": "timeSensitive",
+        "subtitle": "Deploy · azione"
+      },
+      "problema": {
+        "level": "timeSensitive",
+        "subtitle": "Deploy · problema"
+      },
+      "esito": {
+        "level": "active",
+        "subtitle": "Deploy · esito"
+      },
+      "conferma": {
+        "level": "active",
+        "subtitle": "Deploy · conferma"
+      }
+    }
+  }
+}

@@ -178,7 +178,8 @@ def test_update_perso_conta_e_avvisa_una_volta_al_giorno(store, clock):
     c = notify.calls[0]
     assert c["title"] == "Telegram: update persi su Offerte Tech"
     assert "2" in c["body"]
-    assert c["level"] == "active"
+    assert c["source"] == "telegram-salute"
+    assert "group" not in c and "level" not in c
     assert store.last_msg_id(A.id) == 7  # recuperato: non si ricontano
     # altri post persi nello stesso giorno: nessun secondo avviso
     clock.now = NOW + timedelta(hours=2)
