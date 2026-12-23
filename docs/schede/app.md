@@ -53,10 +53,11 @@ rete e segreti sono in `homelab-infra:stacks/telegram/stack.yml` e `homelab-infr
 - **Avvisi:** la stessa offerta si riconosce da ASIN, URL o prima riga e si riavvisa solo con un ribasso sufficiente. Oltre una
   soglia di post nello stesso giro parte un solo riepilogo, senza link. Un'offerta conta come avvisata solo se l'invio è riuscito.
 - **Prova a vuoto** (`MODALITA_PROVA`): scrive nel log righe `PROVA` e non manda avvisi di offerta; quelli di guasto partono lo stesso.
-- Intervalli e soglie sono in `app/config.py`, salvo l'età e l'attesa dei post recuperati, in `app/service.py`.
+- Soglie degli avvisi e intervallo del controllo attivo sono in `app/config.py`; heartbeat e controllo del silenzio in `app/main.py`; le
+  pause tra avvisi in `app/health.py` e `app/service.py`, con l'età e l'attesa dei post recuperati; l'attesa di `tgctl` in `app/tgctl.py`.
 
 ## Perché è fatta così
-Un bot normale non legge i canali di cui non è amministratore: serve un account membro. La scelta dell'account principale, i rischi
+Secondo l'ADR un bot normale non legge i canali di cui non è amministratore: serve un account membro. La scelta dell'account principale, i rischi
 accettati e l'assenza di LLM sono in [0036](../decisioni/0036-userbot-telegram-account-principale.md). L'ADR parla di immagine
 costruita sul server: oggi la costruisce la CI di questo repo e il server la scarica dal registro di Forgejo.
 
@@ -77,10 +78,12 @@ lo stack `telegram` (`homelab-deploy:servizio/classi.py`).
 
 ## Trappole
 - **Una sola connessione per sessione.** `serve` e `login` prendono lo stesso lock; `tgctl` non si collega mai a Telegram e lascia le
-  richieste nel database. `canali` (senza `--salva`) e `prova` hanno bisogno del servizio attivo.
+  richieste nel database. A container fermo non funziona nessun comando; `canali` (senza `--salva`) e `prova` vogliono anche il servizio
+  collegato, non in attesa per sessione o credenziali.
 - **Sessione non valida o credenziali mancanti:** il processo avvisa e resta fermo di proposito, senza uscire. Il container risulta acceso
   ma non manda heartbeat. Il login lo fa solo Luca, a servizio fermo: i passi sono in testa a `homelab-infra:stacks/telegram/compose.yml`.
 - **FloodWait:** il servizio aspetta e riprova, anche alla connessione. Uscire farebbe ripartire subito il container e peggiorerebbe il limite.
+  Una richiesta di `tgctl` colpita dal limite invece fallisce e va rilanciata.
 - **Telethon** ha la versione scritta due volte, in `Dockerfile` e in `ci/requirements.txt`: se divergono, i test provano un'altra versione.
 - **`VERSIONE`** è ripetuta in `tests/test_notify_catalogo.py`: cambiarla senza il test fa fallire la CI.
 - **Database senza migrazioni:** le tabelle si creano solo se mancano. Una colonna nuova non compare nei database esistenti.
