@@ -5,7 +5,7 @@ alias: [telegram, homelab-telegram, userbot, telethon, offerte, canali, tgctl, s
 tag: [servizio, notifiche, prezzi, sicurezza]
 stato: verificata
 uso: attivo
-verificata: 2026-12-23@83a3b52
+verificata: 2026-12-23@0f7ea4f
 fonti:
   - app/main.py
   - app/service.py
