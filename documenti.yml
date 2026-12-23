@@ -1,0 +1,6 @@
+livello: completo
+senza_context:
+  - cartella: ".*"
+    motivo: cartelle nascoste, con nomi e contenuto imposti dagli strumenti; il contratto è il CONTEXT.md della radice
+  - cartella: docs/*
+    motivo: cartelle di pagine elencate nel loro indice; il contratto è docs/CONTEXT.md

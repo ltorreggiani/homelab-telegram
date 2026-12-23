@@ -7,9 +7,9 @@ permissions:
   contents: read
 jobs:
   rilascio:
-    uses: casa/homelab-ci/.forgejo/workflows/rilascio.yml@47948094e47a0a6ddebce289cc914495886fa843
+    uses: casa/homelab-ci/.forgejo/workflows/rilascio.yml@41f96c477eacb204e19b7409053bcb533d66915c
     with:
-      homelab-ci-sha: 47948094e47a0a6ddebce289cc914495886fa843
+      homelab-ci-sha: 41f96c477eacb204e19b7409053bcb533d66915c
       immagine: homelab-telegram
       stack: telegram
       chiave: telegram
