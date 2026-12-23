@@ -157,6 +157,7 @@
       "gatus": {
         "channel": "gatus",
         "group": "servizi",
+        "id": "gatus-[ENDPOINT_NAME]",
         "subtitle": "Gatus · [ENDPOINT_GROUP]",
         "touch": "orizzonte"
       },
@@ -175,16 +176,32 @@
       "battery-watch": {
         "channel": "notify",
         "group": "batteria",
+        "id": "batteria",
+        "ttl": 604800,
+        "touch": "beszel"
+      },
+      "battery-watch-critica": {
+        "channel": "notify",
+        "group": "batteria",
+        "level": "critical",
+        "call": "1",
+        "volume": "9",
+        "id": "batteria",
+        "ttl": 604800,
         "touch": "beszel"
       },
       "job-failure": {
         "channel": "notify",
         "group": "job",
+        "id_note": "<job (già job-<nome>)",
+        "ttl": 1209600,
         "touch": "nessuno"
       },
       "security-watch": {
         "channel": "notify",
         "group": "sicurezza",
+        "id_note": "<vid>",
+        "ttl": 7776000,
         "touch": "external"
       },
       "security-watch-primo": {
@@ -192,6 +209,7 @@
         "group": "sicurezza",
         "level": "active",
         "sound": "bell",
+        "ttl": 604800,
         "touch": "nessuno"
       },
       "security-scan": {
@@ -199,6 +217,7 @@
         "group": "sicurezza",
         "level": "active",
         "sound": "bell",
+        "ttl": 2592000,
         "touch": "nessuno"
       },
       "telegram-salute": {
@@ -212,62 +231,79 @@
         "channel": "notify",
         "group": "spese",
         "level": "timeSensitive",
+        "id_note": "consenso-<banca-slug>",
         "subtitle": "Spese · Firefly",
+        "ttl": 2592000,
         "touch": "pico"
       },
       "firefly-import-problemi": {
         "channel": "notify",
         "group": "spese",
         "level": "active",
+        "id": "firefly-problemi",
         "subtitle": "Spese · Firefly",
+        "ttl": 2592000,
         "touch": "pico"
       },
       "firefly-import-errore": {
         "channel": "notify",
         "group": "spese",
         "level": "active",
+        "id": "firefly-errore",
         "subtitle": "Spese · Firefly",
+        "ttl": 2592000,
         "touch": "pico"
       },
       "splitpro-firefly": {
         "channel": "notify",
         "group": "spese",
         "subtitle": "Spese · SplitPro",
+        "ttl": 1209600,
         "touch": "splitpro"
       },
       "media-pronti": {
         "channel": "notify",
         "group": "media",
+        "ttl": 604800,
         "touch": "jellyfin"
       },
       "media-migliori": {
         "channel": "notify",
         "group": "media",
+        "ttl": 604800,
         "touch": "nessuno"
       },
       "pac-promemoria": {
         "channel": "notify",
         "group": "patrimonio",
+        "id_note": "pac-AAAA-MM (Europe/Rome)",
+        "ttl": 2592000,
         "touch": "wealthfolio"
       },
       "prezzi": {
         "channel": "notify",
         "group": "prezzi",
+        "ttl": 1209600,
         "touch": "annuncio"
       },
       "prezzi-recupero": {
         "channel": "notify",
         "group": "prezzi",
+        "ttl": 1209600,
+        "isArchive": "0",
         "touch": "nessuno"
       },
       "offerte": {
         "channel": "notify",
         "group": "offerte",
+        "ttl": 1209600,
         "touch": "post"
       },
       "copie-git": {
         "channel": "notify",
         "group": "git",
+        "id": "copie-git",
+        "ttl": 1209600,
         "touch": "forgejo"
       },
       "ci-esito": {
@@ -293,7 +329,8 @@
       },
       "conferma": {
         "level": "active",
-        "subtitle": "Deploy · conferma"
+        "subtitle": "Deploy · conferma",
+        "isArchive": "0"
       }
     }
   }

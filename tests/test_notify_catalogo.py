@@ -34,6 +34,8 @@ def test_catalogo_valido():
     assert {"sounds", "levels", "touches", "groups", "sources"} <= set(catalogo)
     assert notify._carica_catalogo({}) == catalogo
     assert "active" in catalogo["levels"]
+    assert (RADICE / "VERSIONE").read_text(encoding="utf-8").strip() == "0.1.4"
+    assert "ci-esito" in catalogo["sources"]
 
     for nome, gruppo in catalogo["groups"].items():
         assert isinstance(gruppo, dict), nome
@@ -67,6 +69,10 @@ def test_sorgenti_offerte_e_telegram_salute():
         assert voce["group"] == gruppo, nome
         assert voce["touch"] in catalogo["touches"], nome
     assert sorgenti["offerte"]["touch"] == "post"
+    assert sorgenti["offerte"]["ttl"] == 1209600
+    assert "id" not in sorgenti["offerte"]
+    assert "isArchive" not in sorgenti["offerte"]
+    assert sorgenti["ci-esito"]["channel"] == "notify"
     assert sorgenti["telegram-salute"]["touch"] == "orizzonte"
     assert sorgenti["telegram-salute"]["subtitle"] == "Telegram"
     assert sorgenti["telegram-salute"]["level"] == "active"
@@ -77,7 +83,7 @@ def test_sorgenti_offerte_e_telegram_salute():
     [
         (
             "offerte",
-            {"url": "https://t.me/canale/123", "id": "offerta-42"},
+            {"url": "https://t.me/canale/123"},
             {
                 "level": "active",
                 "group": "offerte",
@@ -85,7 +91,7 @@ def test_sorgenti_offerte_e_telegram_salute():
                 "icon": "https://esempio.invalid/icone/offerte.png",
                 "sound": "newmail",
                 "url": "https://t.me/canale/123",
-                "id": "offerta-42",
+                "ttl": 1209600,
             },
         ),
         (
@@ -118,8 +124,13 @@ def test_payload_completo_con_post_finto(source, extra, atteso):
     assert url == notify.BARK_URL
     assert timeout == 10
     assert payload == {"device_key": "chiave-di-prova", "title": "Titolo", "body": "Corpo", **atteso}
-    assert "ttl" not in payload
-    assert len(json.dumps(payload).encode("utf-8")) <= notify.LIMITE_PAYLOAD
+    if source == "offerte":
+        assert payload["ttl"] == 1209600
+        assert "id" not in payload
+        assert "isArchive" not in payload
+    else:
+        assert "ttl" not in payload
+    assert len(json.dumps(payload).encode("utf-8")) <= 4096
 
 
 @pytest.mark.parametrize(
