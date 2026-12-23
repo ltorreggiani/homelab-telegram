@@ -269,6 +269,13 @@
         "channel": "notify",
         "group": "git",
         "touch": "forgejo"
+      },
+      "ci-esito": {
+        "channel": "notify",
+        "group": "git",
+        "id_note": "ci-{repo}-{workflow}",
+        "touch": "external",
+        "description": "CI di main rossa o tornata verde su Forgejo"
       }
     },
     "deploy_categories": {
