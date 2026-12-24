@@ -3,13 +3,17 @@
 Servizio che legge i canali Telegram di offerte con l'account di Luca e avvisa su Bark quando un post interessa.
 Le regole comuni sono in `AGENTS.md` del hub (`../../AGENTS.md`): se non le hai lette, fallo ora.
 
+## Cercare
+- Valore attuale o file già noto: apri il codice.
+- Tutto il resto: `wh cerca <2-4 parole chiave>`. Cerca qui, poi nella wiki globale, poi negli altri repo.
+- Se `wh` manca: `docs/_index.md` per questo repo, `../../docs/_index.md` per la wiki globale.
+- `<repo>:<percorso>` è un file di `../<repo>/`; con `wiki` è un file del hub, `../../`.
+- Pagina sbagliata o mancante: `wh lacuna "<che cosa>"`. A fine task: skill `wiki-aggiorna`.
+
 ## Dove andare
 | Se devi | Apri |
 |---|---|
-| capire un componente | `docs/schede/_index.md`, poi una scheda |
-| sapere perché è così | `docs/decisioni/_index.md` |
 | cambiare stack, segreti o rete | `homelab-infra:stacks/telegram/stack.yml` |
-| toccare un altro repo | `wiki:docs/dipendenze/_index.md` |
 
 ## Regole di questo repo
 - `notify.py` e `notify_bark.json` sono copie di quelli in `homelab-infra:automations/jobs/notify.py` e
