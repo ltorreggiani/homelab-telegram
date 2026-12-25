@@ -1,6 +1,6 @@
 # Fuori dal contesto di costruzione: documentazione e contratti per gli agent. `COPY app/` copia ogni altro file di app/.
 **/CONTEXT.md
 AGENTS.md
-documenti.yml
+docs.yml
 docs
 .git

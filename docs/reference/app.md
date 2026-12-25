@@ -58,7 +58,7 @@ rete e segreti sono in `homelab-infra:stacks/telegram/stack.yml` e `homelab-infr
 
 ## Perché è fatta così
 Secondo l'ADR un bot normale non legge i canali di cui non è amministratore: serve un account membro. La scelta dell'account principale, i rischi
-accettati e l'assenza di LLM sono in [0036](../decisioni/0036-userbot-telegram-account-principale.md). L'ADR parla di immagine
+accettati e l'assenza di LLM sono in [0036](../decisions/0036-telegram-userbot-main-account.md). L'ADR parla di immagine
 costruita sul server: oggi la costruisce la CI di questo repo e il server la scarica dal registro di Forgejo.
 
 ## Nuova versione

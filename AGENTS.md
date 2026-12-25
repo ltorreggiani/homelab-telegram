@@ -5,10 +5,10 @@ Le regole comuni sono in `AGENTS.md` del hub (`../../AGENTS.md`): se non le hai 
 
 ## Cercare
 - Valore attuale o file già noto: apri il codice.
-- Tutto il resto: `wh cerca <2-4 parole chiave>`. Cerca qui, poi nella wiki globale, poi negli altri repo.
+- Tutto il resto: `wh search <2-4 parole chiave>`. Cerca qui, poi nella wiki globale, poi negli altri repo.
 - Se `wh` manca: `docs/_index.md` per questo repo, `../../docs/_index.md` per la wiki globale.
 - `<repo>:<percorso>` è un file di `../<repo>/`; con `wiki` è un file del hub, `../../`.
-- Pagina sbagliata o mancante: `wh lacuna "<che cosa>"`. A fine task: skill `wiki-aggiorna`.
+- Pagina sbagliata o mancante: `wh gap "<che cosa>"`. A fine task: skill `wiki-update`.
 
 ## Dove andare
 | Se devi | Apri |
