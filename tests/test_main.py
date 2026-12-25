@@ -121,7 +121,7 @@ def test_sessione_non_valida_alla_connessione_parcheggia(store):
     assert h.parcheggiato == 1 and porta.ascolti == 0
     assert h.connessa_al_park == [False]
     assert store.get_meta("sessione") == "revocata"
-    assert [(c["title"], c["level"]) for c in notify.calls] == [("Telegram: sessione non valida", "critical")]
+    assert [(c["title"], c["level"]) for c in notify.calls] == [("Telegram: sessione non valida", "timeSensitive")]
 
 
 def test_connesso_scrive_meta_e_fa_girare_i_cicli(store):

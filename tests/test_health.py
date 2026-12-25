@@ -215,10 +215,10 @@ def test_flood_sopra_soglia_avvisa_time_sensitive(store, notify, clock, capsys):
 
 # sessione e credenziali
 
-def test_session_invalid_avvisa_critical_e_imposta_meta(store, notify, clock):
+def test_session_invalid_avvisa_time_sensitive_e_imposta_meta(store, notify, clock):
     health(store, notify, clock).session_invalid()
     (c,) = notify.calls
-    assert c["level"] == "critical" and c["source"] == "telegram-salute" and "group" not in c
+    assert c["level"] == "timeSensitive" and c["source"] == "telegram-salute" and "group" not in c
     assert "login" in c["title"] + c["body"]
     assert store.get_meta("sessione") == "revocata"
 

@@ -85,9 +85,9 @@ class Health:
                      "timeSensitive")
 
     def session_invalid(self) -> None:
-        """Sessione revocata: avviso `critical` e meta `sessione=revocata`."""
+        """Sessione revocata: avviso `timeSensitive` e meta `sessione=revocata`."""
         self.store.set_meta(META_SESSIONE, "revocata")
-        self._avvisa("Telegram: sessione non valida", "La sessione è stata revocata: rifare `login`.", "critical")
+        self._avvisa("Telegram: sessione non valida", "La sessione è stata revocata: rifare `login`.", "timeSensitive")
 
     def credentials_missing(self) -> None:
         self._avvisa("Telegram: credenziali mancanti", "api_id/api_hash mancanti nel vault.", "timeSensitive")
