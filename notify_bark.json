@@ -180,16 +180,6 @@
         "ttl": 604800,
         "touch": "beszel"
       },
-      "battery-watch-critica": {
-        "channel": "notify",
-        "group": "batteria",
-        "level": "critical",
-        "call": "1",
-        "volume": "9",
-        "id": "batteria",
-        "ttl": 604800,
-        "touch": "beszel"
-      },
       "job-failure": {
         "channel": "notify",
         "group": "job",
