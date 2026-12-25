@@ -128,7 +128,7 @@ async def _disconnetti(port: TgPort) -> None:
 
 
 async def _sessione_non_valida(health: Health, port: TgPort, e: BaseException) -> None:
-    """Avviso critical e attesa per sempre, ma prima si chiude la connessione: fermi non si resta collegati."""
+    """Avviso e attesa per sempre, ma prima si chiude la connessione: fermi non si resta collegati."""
     print(f"telegram: sessione non valida ({e}): rifare login; servizio in attesa", file=sys.stderr)
     await _disconnetti(port)
     health.session_invalid()

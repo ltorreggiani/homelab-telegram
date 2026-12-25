@@ -3,9 +3,9 @@ tipo: decisione
 descrizione: un userbot in sola lettura sull'account principale di Luca legge i canali Telegram di offerte e avvisa su Bark
 alias: [userbot, telethon, telegram, account principale, ban, limitazione dell'account, bot api, canali privati, offerte, senza LLM, RSSHub, userbot-telegram-account-principale]
 tag: [notifiche, sicurezza, prezzi]
-stato: attiva
+stato: sostituita in parte
 data: 2026-12-13
-sostituita_da: []
+sostituita_da: [homelab-infra:ADR-0055]
 ---
 # 0036 — Avvisi dai canali Telegram con un userbot sull'account principale
 
