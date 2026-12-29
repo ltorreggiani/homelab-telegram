@@ -34,7 +34,7 @@ def test_catalogo_valido():
     assert {"sounds", "levels", "touches", "groups", "sources"} <= set(catalogo)
     assert notify._carica_catalogo({}) == catalogo
     assert "active" in catalogo["levels"]
-    assert (RADICE / "VERSIONE").read_text(encoding="utf-8").strip() == "0.1.6"
+    assert (RADICE / "VERSIONE").read_text(encoding="utf-8").strip() == "0.1.7"
     assert "ci-esito" in catalogo["sources"]
 
     for nome, gruppo in catalogo["groups"].items():
