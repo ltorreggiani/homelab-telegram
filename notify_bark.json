@@ -286,6 +286,7 @@
       "offerte": {
         "channel": "notify",
         "group": "offerte",
+        "level": "critical",
         "ttl": 1209600,
         "touch": "post"
       },

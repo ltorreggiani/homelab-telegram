@@ -52,6 +52,8 @@ rete e segreti sono in `homelab-infra:stacks/telegram/stack.yml` e `homelab-infr
   creazione. Un post senza prezzo leggibile passa comunque: il filtro è largo per scelta.
 - **Avvisi:** la stessa offerta si riconosce da ASIN, URL o prima riga e si riavvisa solo con un ribasso sufficiente. Oltre una
   soglia di post nello stesso giro parte un solo riepilogo, senza link. Un'offerta conta come avvisata solo se l'invio è riuscito.
+- **Suonano anche in silenzioso** (livello `critical`, un suono solo): `homelab-infra:ADR-0059`. Su iOS Bark deve avere il permesso
+  per gli avvisi critici.
 - **Prova a vuoto** (`MODALITA_PROVA`): scrive nel log righe `PROVA` e non manda avvisi di offerta; quelli di guasto partono lo stesso.
 - Soglie degli avvisi e intervallo del controllo attivo sono in `app/config.py`; heartbeat e controllo del silenzio in `app/main.py`; le
   pause tra avvisi in `app/health.py` e `app/service.py`, con l'età e l'attesa dei post recuperati; l'attesa di `tgctl` in `app/tgctl.py`.

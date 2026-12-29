@@ -34,7 +34,7 @@ def test_catalogo_valido():
     assert {"sounds", "levels", "touches", "groups", "sources"} <= set(catalogo)
     assert notify._carica_catalogo({}) == catalogo
     assert "active" in catalogo["levels"]
-    assert (RADICE / "VERSIONE").read_text(encoding="utf-8").strip() == "0.1.5"
+    assert (RADICE / "VERSIONE").read_text(encoding="utf-8").strip() == "0.1.6"
     assert "ci-esito" in catalogo["sources"]
 
     for nome, gruppo in catalogo["groups"].items():
@@ -69,6 +69,8 @@ def test_sorgenti_offerte_e_telegram_salute():
         assert voce["group"] == gruppo, nome
         assert voce["touch"] in catalogo["touches"], nome
     assert sorgenti["offerte"]["touch"] == "post"
+    assert sorgenti["offerte"]["level"] == "critical"  # suona anche in silenzioso (homelab-infra:ADR-0059)
+    assert "call" not in sorgenti["offerte"]  # un suono solo, non prolungato
     assert sorgenti["offerte"]["ttl"] == 1209600
     assert "id" not in sorgenti["offerte"]
     assert "isArchive" not in sorgenti["offerte"]
@@ -85,7 +87,7 @@ def test_sorgenti_offerte_e_telegram_salute():
             "offerte",
             {"url": "https://t.me/canale/123"},
             {
-                "level": "active",
+                "level": "critical",
                 "group": "offerte",
                 "subtitle": "Telegram",
                 "icon": "https://esempio.invalid/icone/offerte.png",
