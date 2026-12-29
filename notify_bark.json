@@ -65,6 +65,10 @@
       "orizzonte": {
         "env": "ORIZZONTE_PUBLIC_URL",
         "dynamic": false
+      },
+      "wesplit": {
+        "env": "WESPLIT_PUBLIC_URL",
+        "dynamic": false
       }
     },
     "groups": {
@@ -250,6 +254,15 @@
         "subtitle": "Spese · SplitPro",
         "ttl": 1209600,
         "touch": "splitpro"
+      },
+      "wesplit": {
+        "channel": "notify",
+        "group": "spese",
+        "id": "wesplit-riepilogo",
+        "subtitle": "Spese · weSplit",
+        "ttl": 604800,
+        "touch": "wesplit",
+        "description": "Riepilogo settimanale dei pagamenti da confermare"
       },
       "media-pronti": {
         "channel": "notify",
